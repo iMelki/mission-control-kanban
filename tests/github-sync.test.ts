@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import {
   buildGitHubImportPreviewResponse,
+  buildTaskRefreshPlanFromGitHubPreview,
   buildTaskRefreshUpdateFromGitHubPreview,
   mergeGitHubSourceFromUpstream,
 } from '../src/lib/github-task-import';
@@ -1600,4 +1601,75 @@ test('#561 full join is not dispatchable', () => {
     { acceptance_criteria: [semicolonJoinedAc] },
   );
   assert.deepEqual(mixed?.acceptance_criteria, ['Local criterion stays if upstream is placeholder-only']);
+});
+
+test('buildGitHubImportPreviewResponse preserves priority (P0-P3 & labels), agent, type, domain, and local status', () => {
+  const fromProjectFields = buildGitHubImportPreviewResponse({
+    request: {
+      issue: {
+        number: 202,
+        title: 'MCK import drops fields',
+        body: 'Summary body',
+        html_url: 'https://github.com/iMelki/projects-ops/issues/202',
+        labels: [{ name: 'bug' }],
+      },
+      repository: {
+        full_name: 'iMelki/projects-ops',
+        name: 'projects-ops',
+        owner: { login: 'iMelki' },
+      },
+      project_fields: {
+        Priority: 'P1 - High',
+        Agent: 'Codex',
+        Type: 'Bug',
+        Domain: 'Ops',
+        Status: 'In Progress',
+      },
+      status: 'assigned',
+    },
+  });
+
+  assert.equal(fromProjectFields.preview.priority, 'high');
+  assert.equal(fromProjectFields.preview.status, 'assigned');
+  assert.equal(fromProjectFields.preview.dispatch_metadata?.agent, 'Codex');
+  assert.equal(fromProjectFields.preview.dispatch_metadata?.type, 'Bug');
+  assert.equal(fromProjectFields.preview.dispatch_metadata?.domain, 'Ops');
+
+  const fromLabelsAndBody = buildGitHubImportPreviewResponse({
+    request: {
+      issue: {
+        number: 203,
+        title: 'Fallback from labels and body',
+        body: 'Agent: Gemini\nType: Feature\nDomain: Frontend',
+        html_url: 'https://github.com/iMelki/projects-ops/issues/203',
+        labels: ['P0'],
+      },
+      repository: {
+        full_name: 'iMelki/projects-ops',
+      },
+    },
+  });
+
+  assert.equal(fromLabelsAndBody.preview.priority, 'urgent');
+  assert.equal(fromLabelsAndBody.preview.status, 'inbox');
+  assert.equal(fromLabelsAndBody.preview.dispatch_metadata?.agent, 'Gemini');
+  assert.equal(fromLabelsAndBody.preview.dispatch_metadata?.type, 'Feature');
+  assert.equal(fromLabelsAndBody.preview.dispatch_metadata?.domain, 'Frontend');
+
+  const refreshPlan = buildTaskRefreshPlanFromGitHubPreview(
+    {
+      title: 'Existing task',
+      description: 'Existing body',
+      priority: 'normal',
+      github_source: fromProjectFields.source_identity,
+      dispatch_metadata: { target_repo: 'iMelki/projects-ops' },
+    },
+    fromProjectFields.preview,
+  );
+
+  assert.equal(refreshPlan.update.priority, 'high');
+  assert.equal('status' in refreshPlan.update, false);
+  assert.equal(refreshPlan.update.dispatch_metadata?.agent, 'Codex');
+  assert.equal(refreshPlan.update.dispatch_metadata?.type, 'Bug');
+  assert.equal(refreshPlan.update.dispatch_metadata?.domain, 'Ops');
 });

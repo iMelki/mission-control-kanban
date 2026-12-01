@@ -202,20 +202,46 @@ function firstProjectFieldValue(
   return undefined;
 }
 
-function mapPriority(value: string | undefined, labels: string[]): TaskPriority {
-  const normalized = value?.trim().toLowerCase() ?? labels.find((label) => label.startsWith('priority:'))?.replace(/^priority:/, '').trim().toLowerCase();
-
-  switch (normalized) {
-    case 'low':
-      return 'low';
-    case 'high':
-      return 'high';
-    case 'urgent':
-    case 'critical':
-      return 'urgent';
-    default:
-      return 'normal';
+function normalizePriorityToken(raw: string | undefined): TaskPriority | undefined {
+  const normalized = raw?.trim().toLowerCase();
+  if (!normalized) {
+    return undefined;
   }
+
+  if (normalized === 'urgent' || normalized === 'critical' || /^p0(?:\b|[\s:-])/.test(normalized)) {
+    return 'urgent';
+  }
+  if (normalized === 'high' || /^p1(?:\b|[\s:-])/.test(normalized)) {
+    return 'high';
+  }
+  if (normalized === 'medium' || normalized === 'normal' || /^p2(?:\b|[\s:-])/.test(normalized)) {
+    return 'normal';
+  }
+  if (normalized === 'low' || /^p3(?:\b|[\s:-])/.test(normalized)) {
+    return 'low';
+  }
+
+  return undefined;
+}
+
+function mapPriority(value: string | undefined, labels: string[]): TaskPriority {
+  const fromValue = normalizePriorityToken(value);
+  if (fromValue) {
+    return fromValue;
+  }
+
+  for (const label of labels) {
+    const trimmed = label.trim().toLowerCase();
+    const candidate = trimmed.startsWith('priority:')
+      ? trimmed.slice('priority:'.length).trim()
+      : trimmed;
+    const fromLabel = normalizePriorityToken(candidate);
+    if (fromLabel) {
+      return fromLabel;
+    }
+  }
+
+  return 'normal';
 }
 
 function mapReadiness(value: string | undefined): DispatchReadiness | undefined {
@@ -478,6 +504,21 @@ function buildGitHubImportPreview(input: GitHubImportPreviewRequest): GitHubImpo
   const impact = firstProjectFieldValue(projectFields, ['Impact'])
     ?? normalizeString(extractHeadingSection(issueBody, ['Impact', 'Expected Impact']))
     ?? extractInlineField(issueBody, [/^impact\s*:\s*(.+)$/im]);
+  const agent = firstProjectFieldValue(projectFields, ['Agent'])
+    ?? normalizeScalarSection(extractHeadingSection(issueBody, ['Agent']))
+    ?? extractInlineField(issueBody, [/^agent\s*:\s*(.+)$/im])
+    ?? normalizeString(labels.find((label) => label.toLowerCase().startsWith('agent:'))?.slice('agent:'.length));
+  const taskType = firstProjectFieldValue(projectFields, ['Type'])
+    ?? normalizeScalarSection(extractHeadingSection(issueBody, ['Type']))
+    ?? extractInlineField(issueBody, [/^type\s*:\s*(.+)$/im])
+    ?? normalizeString(labels.find((label) => label.toLowerCase().startsWith('type:'))?.slice('type:'.length));
+  const domain = firstProjectFieldValue(projectFields, ['Domain'])
+    ?? normalizeScalarSection(extractHeadingSection(issueBody, ['Domain']))
+    ?? extractInlineField(issueBody, [/^domain\s*:\s*(.+)$/im])
+    ?? normalizeString(labels.find((label) => label.toLowerCase().startsWith('domain:'))?.slice('domain:'.length));
+  const priorityValue = firstProjectFieldValue(projectFields, ['Priority'])
+    ?? normalizeScalarSection(extractHeadingSection(issueBody, ['Priority']))
+    ?? extractInlineField(issueBody, [/^priority\s*:\s*(.+)$/im]);
 
   const dispatchMetadata = normalizeDispatchMetadata({
     source_issue_url: issueUrl,
@@ -507,6 +548,9 @@ function buildGitHubImportPreview(input: GitHubImportPreviewRequest): GitHubImpo
       normalizeListValue(firstProjectFieldValue(projectFields, ['Safety Rules', 'Guardrails'])),
       normalizeListSection(extractHeadingSection(issueBody, ['Safety Rules', 'Guardrails'])),
     ),
+    agent,
+    type: taskType,
+    domain,
   });
 
   const githubSource = issueUrl && issueNumber && repoOwner && repoName
@@ -522,7 +566,7 @@ function buildGitHubImportPreview(input: GitHubImportPreviewRequest): GitHubImpo
   return {
     title: normalizeString(input.issue.title) ?? 'Untitled GitHub issue import',
     description: issueBody || undefined,
-    priority: mapPriority(projectFieldValue(projectFields, 'Priority'), labels),
+    priority: mapPriority(priorityValue, labels),
     status: input.status ?? 'inbox',
     workspace_id: input.workspace_id ?? 'default',
     business_id: input.business_id ?? 'default',
