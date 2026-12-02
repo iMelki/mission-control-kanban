@@ -1484,7 +1484,9 @@ test('clearing agent, type, or domain upstream with MCK-CLEAR records tombstones
   const rows = tombstones.listTaskFieldTombstones('task-existing');
   assert.equal(rows.length, 3);
   assert.deepEqual(
-    rows.map((row) => [row.field, row.old_value]).sort(([a], [b]) => a.localeCompare(b)),
+    rows
+      .map((row): [string, unknown] => [row.field, row.old_value])
+      .sort(([a], [b]) => a.localeCompare(b)),
     [
       ['dispatch_metadata.agent', 'Codex'],
       ['dispatch_metadata.domain', 'Backend'],
