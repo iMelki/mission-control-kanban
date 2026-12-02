@@ -10,7 +10,23 @@
  */
 
 import { MOVE_READ_TIMEOUT_MS, withTimeout } from './board-move-controller';
+import type { DispatchMetadata } from './dispatch-contract';
 import type { TaskStatus } from './types';
+
+/**
+ * Merge edited dialog dispatch fields onto the task's existing dispatch_metadata
+ * so non-form imported fields (such as `agent`, `type`, and `domain`) are preserved
+ * across unrelated edits and not logged as clears.
+ */
+export function buildDialogDispatchMetadata(
+  existing: DispatchMetadata | undefined | null,
+  edited: DispatchMetadata,
+): DispatchMetadata {
+  return {
+    ...(existing ?? {}),
+    ...edited,
+  };
+}
 
 export type DialogStatusPlan =
   | { action: 'omit' }

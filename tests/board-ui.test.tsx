@@ -706,3 +706,36 @@ test('each alert\'s buttons are named for their card (WCAG 2.4.6), keeping the v
   }
   await view.unmount();
 });
+
+test('TaskModal save preserves imported agent, type, and domain in dispatch_metadata on unrelated edits', async () => {
+  const importedTask = card('a', 'Alpha', 'assigned', {
+    dispatch_metadata: {
+      source_issue_url: 'https://github.com/iMelki/mission-control-kanban/issues/234',
+      target_repo: 'iMelki/mission-control-kanban',
+      project_workstream: 'mck',
+      agent: 'Codex',
+      type: 'Feature',
+      domain: 'Backend',
+    },
+  });
+  seedBoard([importedTask]);
+  const sent: Array<Record<string, unknown>> = [];
+  stubFetch(async (url, init) => {
+    if (url.endsWith('/api/tasks/a') && init?.method === 'PATCH') {
+      const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+      sent.push(body);
+      return json({ ...importedTask, title: String(body.title), updated_at: '2026-11-15T10:00:05.000Z' });
+    }
+    return undefined;
+  });
+  const view = await mount(m.React.createElement(m.TaskModal, { task: importedTask, onClose: () => {}, workspaceId: WS }));
+  setValue(document.querySelector('[role="dialog"] input') as HTMLInputElement, 'Alpha edited');
+  await submitDialog();
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].title, 'Alpha edited');
+  const metadata = sent[0].dispatch_metadata as Record<string, unknown> | undefined;
+  assert.equal(metadata?.agent, 'Codex');
+  assert.equal(metadata?.type, 'Feature');
+  assert.equal(metadata?.domain, 'Backend');
+  await view.unmount();
+});

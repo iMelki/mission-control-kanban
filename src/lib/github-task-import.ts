@@ -480,17 +480,17 @@ function buildGitHubImportPreview(input: GitHubImportPreviewRequest): GitHubImpo
   const issueNumber = input.issue.number ?? undefined;
   const issueBody = normalizeString(input.issue.body) ?? '';
   const targetRepo = firstProjectFieldValue(projectFields, ['Repo', 'Target Repo'])
-    ?? extractInlineField(issueBody, [/^target repo\s*:\s*(.+)$/im, /^repo\s*:\s*(.+)$/im])
+    ?? extractInlineField(issueBody, [/^target repo[^\S\r\n]*:[^\S\r\n]*(.+)$/im, /^repo[^\S\r\n]*:[^\S\r\n]*(.+)$/im])
     ?? (repoOwner && repoName ? `${repoOwner}/${repoName}` : undefined);
   const bodyReadiness = normalizeScalarSection(
     extractHeadingSection(issueBody, ['Readiness', 'Dispatch Readiness'])
-  ) ?? extractInlineField(issueBody, [/^readiness\s*:\s*(.+)$/im, /^dispatch readiness\s*:\s*(.+)$/im]);
+  ) ?? extractInlineField(issueBody, [/^readiness[^\S\r\n]*:[^\S\r\n]*(.+)$/im, /^dispatch readiness[^\S\r\n]*:[^\S\r\n]*(.+)$/im]);
   const bodyReviewMode = normalizeScalarSection(
     extractHeadingSection(issueBody, ['Review Mode', 'Review'])
-  ) ?? extractInlineField(issueBody, [/^review mode\s*:\s*(.+)$/im, /^review\s*:\s*(.+)$/im]);
+  ) ?? extractInlineField(issueBody, [/^review mode[^\S\r\n]*:[^\S\r\n]*(.+)$/im, /^review[^\S\r\n]*:[^\S\r\n]*(.+)$/im]);
   const bodyRisk = normalizeScalarSection(
     extractHeadingSection(issueBody, ['Risk', 'Risk Level'])
-  ) ?? extractInlineField(issueBody, [/^risk(?: level)?\s*:\s*(.+)$/im]);
+  ) ?? extractInlineField(issueBody, [/^risk(?: level)?[^\S\r\n]*:[^\S\r\n]*(.+)$/im]);
   const readiness = mapReadiness(firstProjectFieldValue(projectFields, ['Readiness']))
     ?? mapReadiness(bodyReadiness)
     ?? mapReadiness(labels.find((label) => label.startsWith('readiness:'))?.replace(/^readiness:/, ''));
@@ -500,25 +500,25 @@ function buildGitHubImportPreview(input: GitHubImportPreviewRequest): GitHubImpo
     ?? mapRisk(bodyRisk)
     ?? mapRisk(labels.find((label) => label.startsWith('risk:'))?.replace(/^risk:/, ''));
   const projectWorkstream = firstProjectFieldValue(projectFields, ['Project', 'Project/Workstream'])
-    ?? extractInlineField(issueBody, [/^project(?:\/workstream)?\s*:\s*(.+)$/im]);
+    ?? extractInlineField(issueBody, [/^project(?:\/workstream)?[^\S\r\n]*:[^\S\r\n]*(.+)$/im]);
   const impact = firstProjectFieldValue(projectFields, ['Impact'])
     ?? normalizeString(extractHeadingSection(issueBody, ['Impact', 'Expected Impact']))
-    ?? extractInlineField(issueBody, [/^impact\s*:\s*(.+)$/im]);
+    ?? extractInlineField(issueBody, [/^impact[^\S\r\n]*:[^\S\r\n]*(.+)$/im]);
   const agent = firstProjectFieldValue(projectFields, ['Agent'])
     ?? normalizeScalarSection(extractHeadingSection(issueBody, ['Agent']))
-    ?? extractInlineField(issueBody, [/^agent\s*:\s*(.+)$/im])
+    ?? extractInlineField(issueBody, [/^agent[^\S\r\n]*:[^\S\r\n]*(.+)$/im])
     ?? normalizeString(labels.find((label) => label.toLowerCase().startsWith('agent:'))?.slice('agent:'.length));
   const taskType = firstProjectFieldValue(projectFields, ['Type'])
     ?? normalizeScalarSection(extractHeadingSection(issueBody, ['Type']))
-    ?? extractInlineField(issueBody, [/^type\s*:\s*(.+)$/im])
+    ?? extractInlineField(issueBody, [/^type[^\S\r\n]*:[^\S\r\n]*(.+)$/im])
     ?? normalizeString(labels.find((label) => label.toLowerCase().startsWith('type:'))?.slice('type:'.length));
   const domain = firstProjectFieldValue(projectFields, ['Domain'])
     ?? normalizeScalarSection(extractHeadingSection(issueBody, ['Domain']))
-    ?? extractInlineField(issueBody, [/^domain\s*:\s*(.+)$/im])
+    ?? extractInlineField(issueBody, [/^domain[^\S\r\n]*:[^\S\r\n]*(.+)$/im])
     ?? normalizeString(labels.find((label) => label.toLowerCase().startsWith('domain:'))?.slice('domain:'.length));
   const priorityValue = firstProjectFieldValue(projectFields, ['Priority'])
     ?? normalizeScalarSection(extractHeadingSection(issueBody, ['Priority']))
-    ?? extractInlineField(issueBody, [/^priority\s*:\s*(.+)$/im]);
+    ?? extractInlineField(issueBody, [/^priority[^\S\r\n]*:[^\S\r\n]*(.+)$/im]);
 
   const dispatchMetadata = normalizeDispatchMetadata({
     source_issue_url: issueUrl,

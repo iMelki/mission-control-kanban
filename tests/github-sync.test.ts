@@ -1673,3 +1673,52 @@ test('buildGitHubImportPreviewResponse preserves priority (P0-P3 & labels), agen
   assert.equal(refreshPlan.update.dispatch_metadata?.type, 'Bug');
   assert.equal(refreshPlan.update.dispatch_metadata?.domain, 'Ops');
 });
+
+test('buildGitHubImportPreviewResponse does not let blank inline fields consume the next line', () => {
+  const preview = buildGitHubImportPreviewResponse({
+    request: {
+      issue: {
+        number: 204,
+        title: 'Blank inline fields fall back to labels',
+        body: [
+          'Agent:',
+          'Type: Feature',
+          'Domain:   ',
+          'Priority:',
+          'Target Repo: iMelki/mission-control-kanban',
+        ].join('\n'),
+        html_url: 'https://github.com/iMelki/projects-ops/issues/204',
+        labels: ['agent:Codex', 'domain:Backend', 'P1'],
+      },
+      repository: {
+        full_name: 'iMelki/projects-ops',
+      },
+    },
+  });
+
+  assert.equal(preview.preview.dispatch_metadata?.agent, 'Codex');
+  assert.equal(preview.preview.dispatch_metadata?.type, 'Feature');
+  assert.equal(preview.preview.dispatch_metadata?.domain, 'Backend');
+  assert.equal(preview.preview.priority, 'high');
+  assert.equal(preview.preview.dispatch_metadata?.target_repo, 'iMelki/mission-control-kanban');
+
+  const allBlank = buildGitHubImportPreviewResponse({
+    request: {
+      issue: {
+        number: 205,
+        title: 'Trailing blank inline fields stay undefined',
+        body: 'Agent:\nType:\nDomain:\nPriority:\nImpact: Keeps line boundaries',
+        html_url: 'https://github.com/iMelki/projects-ops/issues/205',
+      },
+      repository: {
+        full_name: 'iMelki/projects-ops',
+      },
+    },
+  });
+
+  assert.equal(allBlank.preview.dispatch_metadata?.agent, undefined);
+  assert.equal(allBlank.preview.dispatch_metadata?.type, undefined);
+  assert.equal(allBlank.preview.dispatch_metadata?.domain, undefined);
+  assert.equal(allBlank.preview.priority, 'normal');
+  assert.equal(allBlank.preview.dispatch_metadata?.impact, 'Keeps line boundaries');
+});

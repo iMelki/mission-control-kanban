@@ -53,7 +53,7 @@ import {
   taskStreamHandlers,
 } from '../src/lib/board-move-registry';
 import { useMissionControl } from '../src/lib/store';
-import { planDialogStatus } from '../src/lib/task-dialog-save';
+import { buildDialogDispatchMetadata, planDialogStatus } from '../src/lib/task-dialog-save';
 import { validateDispatchMetadata } from '../src/lib/dispatch-contract';
 import type { DispatchMetadata, Task, TaskStatus } from '../src/lib/types';
 
@@ -1092,4 +1092,28 @@ test('the mck-b studio note describes the current move announcements (no role="a
   assert.match(queue, /`\$\{outcome\.title\} is in \$\{laneName\(outcome\.target\)\}\.`/, 'the in-target announcement the note quotes');
   assert.match(queue, /failure\.quiet \? 'Move refused' : 'Move not saved'/, 'the quiet refusal note the note quotes');
   assert.match(queue, /`\$\{outcome\.title\} reached \$\{laneName\(outcome\.target\)\}, then the board moved it to \$\{laneName\(outcome\.status\)\}\.`/, 'the neutral announcement the note quotes');
+});
+
+test('buildDialogDispatchMetadata preserves imported agent, type, and domain across unrelated dialog edits', () => {
+  const merged = buildDialogDispatchMetadata(
+    {
+      source_issue_url: 'https://github.com/iMelki/mission-control-kanban/issues/234',
+      target_repo: 'iMelki/mission-control-kanban',
+      project_workstream: 'mck',
+      agent: 'Codex',
+      type: 'Feature',
+      domain: 'Backend',
+    },
+    {
+      source_issue_url: 'https://github.com/iMelki/mission-control-kanban/issues/234',
+      target_repo: 'iMelki/mission-control-kanban',
+      project_workstream: 'mck',
+      impact: 'Updated impact',
+    },
+  );
+
+  assert.equal(merged.agent, 'Codex');
+  assert.equal(merged.type, 'Feature');
+  assert.equal(merged.domain, 'Backend');
+  assert.equal(merged.impact, 'Updated impact');
 });

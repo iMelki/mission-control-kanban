@@ -26,6 +26,9 @@ export const DISPATCH_METADATA_TOMBSTONE_KEYS = [
   'impact',
   'rollback_plan',
   'safety_rules',
+  'agent',
+  'type',
+  'domain',
 ] as const satisfies ReadonlyArray<keyof DispatchMetadata>;
 
 export const GITHUB_SOURCE_TOMBSTONE_KEYS = [
