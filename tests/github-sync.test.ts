@@ -1781,3 +1781,39 @@ test('buildGitHubImportPreviewResponse ignores headings that merely start with a
   assert.equal(exact.preview.dispatch_metadata?.type, 'Bug');
   assert.equal(exact.preview.dispatch_metadata?.domain, 'Ops');
 });
+
+test('buildGitHubImportPreviewResponse ignores headings that merely start with priority', () => {
+  const preview = buildGitHubImportPreviewResponse({
+    request: {
+      issue: {
+        number: 208,
+        title: 'Template priority guidance must not override the label',
+        body: '## Priority Matrix\n\n- Low\n- High\n',
+        html_url: 'https://github.com/iMelki/projects-ops/issues/208',
+        labels: ['priority:high'],
+      },
+      repository: {
+        full_name: 'iMelki/projects-ops',
+      },
+    },
+  });
+
+  assert.equal(preview.preview.priority, 'high');
+
+  const exact = buildGitHubImportPreviewResponse({
+    request: {
+      issue: {
+        number: 209,
+        title: 'An exact Priority heading still wins',
+        body: '## Priority\n\nLow\n',
+        html_url: 'https://github.com/iMelki/projects-ops/issues/209',
+        labels: ['priority:high'],
+      },
+      repository: {
+        full_name: 'iMelki/projects-ops',
+      },
+    },
+  });
+
+  assert.equal(exact.preview.priority, 'low');
+});

@@ -521,7 +521,7 @@ function buildGitHubImportPreview(input: GitHubImportPreviewRequest): GitHubImpo
     ?? extractInlineField(issueBody, [/^domain[^\S\r\n]*:[^\S\r\n]*(.+)$/im])
     ?? normalizeString(labels.find((label) => label.toLowerCase().startsWith('domain:'))?.slice('domain:'.length));
   const priorityValue = firstProjectFieldValue(projectFields, ['Priority'])
-    ?? normalizeScalarSection(extractHeadingSection(issueBody, ['Priority']))
+    ?? normalizeScalarSection(extractHeadingSection(issueBody, ['Priority'], { exact: true }))
     ?? extractInlineField(issueBody, [/^priority[^\S\r\n]*:[^\S\r\n]*(.+)$/im]);
 
   const dispatchMetadata = normalizeDispatchMetadata({
