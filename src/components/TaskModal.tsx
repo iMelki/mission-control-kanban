@@ -25,7 +25,7 @@ import { DispatchContractSection } from './task-modal/DispatchContractSection';
 import { buildManualHandoffPrompt, resolveAgentRuntime } from '@/lib/agent-runtimes';
 import { getMissionControlUrl, getProjectsPath } from '@/lib/config';
 import { readTaskStatus, reportServerTask } from '@/lib/board-move-registry';
-import { planDialogStatus } from '@/lib/task-dialog-save';
+import { buildDialogDispatchMetadata, planDialogStatus } from '@/lib/task-dialog-save';
 import {
   READINESS_LABELS,
   REVIEW_MODE_LABELS,
@@ -122,6 +122,7 @@ export function TaskModal({ task: initialTask, onClose, workspaceId, beforeSave 
   };
 
   const dispatchPreview = summarizeDispatchContract({
+    ...currentTask?.dispatch_metadata,
     source_issue_url: form.dispatch_source_issue_url,
     target_repo: form.dispatch_target_repo,
     project_workstream: form.dispatch_project_workstream,
@@ -158,6 +159,7 @@ export function TaskModal({ task: initialTask, onClose, workspaceId, beforeSave 
         priority: form.priority,
         due_date: form.due_date || undefined,
         dispatch_metadata: {
+          ...currentTask.dispatch_metadata,
           source_issue_url: form.dispatch_source_issue_url,
           target_repo: form.dispatch_target_repo,
           project_workstream: form.dispatch_project_workstream,
@@ -232,7 +234,7 @@ export function TaskModal({ task: initialTask, onClose, workspaceId, beforeSave 
       const url = currentTask ? `/api/tasks/${currentTask.id}` : '/api/tasks';
       const method = currentTask ? 'PATCH' : 'POST';
 
-      const dispatchMetadata = {
+      const dispatchMetadata = buildDialogDispatchMetadata(currentTask?.dispatch_metadata, {
         source_issue_url: form.dispatch_source_issue_url,
         target_repo: form.dispatch_target_repo,
         project_workstream: form.dispatch_project_workstream,
@@ -245,7 +247,7 @@ export function TaskModal({ task: initialTask, onClose, workspaceId, beforeSave 
         impact: form.dispatch_impact,
         rollback_plan: form.dispatch_rollback_plan,
         safety_rules: splitLines(form.dispatch_safety_rules),
-      };
+      });
 
       // Never send a stale status: a new task sends its own; an existing task sends status only
       // when the user changed it here, and only if the card has not moved since the dialog opened.

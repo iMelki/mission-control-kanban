@@ -1454,3 +1454,47 @@ test('a reopened GitHub issue with local Done and Project Status Done warns and 
     detail.action === 'drift' && /open while the local card and GitHub Project Status are both Done/i.test(detail.reason ?? '')
   )));
 });
+
+test('clearing agent, type, or domain upstream with MCK-CLEAR records tombstones in the sync audit', async () => {
+  seed({
+    metadata: {
+      ...LOCAL_CONTRACT,
+      agent: 'Codex',
+      type: 'Feature',
+      domain: 'Backend',
+    },
+  });
+
+  const result = await runSync([
+    issueItem({
+      fields: [
+        { name: 'MCK-CLEAR', field: 'Agent' },
+        { name: 'MCK-CLEAR', field: 'Type' },
+        { name: 'MCK-CLEAR', field: 'Domain' },
+      ],
+    }),
+  ], { syncRunId: 'run-clear-agent-type-domain' });
+
+  assert.equal(result.tombstones, 3);
+  const metadata = storedMetadata();
+  assert.equal(metadata?.agent, undefined);
+  assert.equal(metadata?.type, undefined);
+  assert.equal(metadata?.domain, undefined);
+
+  const rows = tombstones.listTaskFieldTombstones('task-existing');
+  assert.equal(rows.length, 3);
+  assert.deepEqual(
+    rows
+      .map((row): [string, unknown] => [row.field, row.old_value])
+      .sort(([a], [b]) => a.localeCompare(b)),
+    [
+      ['dispatch_metadata.agent', 'Codex'],
+      ['dispatch_metadata.domain', 'Backend'],
+      ['dispatch_metadata.type', 'Feature'],
+    ],
+  );
+  assert.deepEqual(
+    result.details.filter((entry) => entry.action === 'tombstone').map((entry) => entry.field).sort(),
+    ['dispatch_metadata.agent', 'dispatch_metadata.domain', 'dispatch_metadata.type'],
+  );
+});

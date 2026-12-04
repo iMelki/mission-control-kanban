@@ -134,7 +134,7 @@ function normalizeScalarSection(value: string | undefined): string | undefined {
   return items?.[0] ?? normalizeString(value);
 }
 
-function extractHeadingSection(body: string, headings: string[]): string | undefined {
+function extractHeadingSection(body: string, headings: string[], options: { exact?: boolean } = {}): string | undefined {
   const lines = body.split(/\r?\n/);
   const normalizedHeadings = headings.map((heading) => heading.toLowerCase());
   let active = false;
@@ -148,7 +148,11 @@ function extractHeadingSection(body: string, headings: string[]): string | undef
         break;
       }
 
-      active = normalizedHeadings.some((heading) => headingText === heading || headingText.startsWith(`${heading} `));
+      // Free-text fields (agent/type/domain) need an exact heading: a prefix match would
+      // capture template headings such as "Agent Suitability" or "Type of change".
+      active = normalizedHeadings.some(
+        (heading) => headingText === heading || (!options.exact && headingText.startsWith(`${heading} `)),
+      );
       continue;
     }
 
@@ -202,20 +206,46 @@ function firstProjectFieldValue(
   return undefined;
 }
 
-function mapPriority(value: string | undefined, labels: string[]): TaskPriority {
-  const normalized = value?.trim().toLowerCase() ?? labels.find((label) => label.startsWith('priority:'))?.replace(/^priority:/, '').trim().toLowerCase();
-
-  switch (normalized) {
-    case 'low':
-      return 'low';
-    case 'high':
-      return 'high';
-    case 'urgent':
-    case 'critical':
-      return 'urgent';
-    default:
-      return 'normal';
+function normalizePriorityToken(raw: string | undefined): TaskPriority | undefined {
+  const normalized = raw?.trim().toLowerCase();
+  if (!normalized) {
+    return undefined;
   }
+
+  if (normalized === 'urgent' || normalized === 'critical' || /^p0(?:\b|[\s:-])/.test(normalized)) {
+    return 'urgent';
+  }
+  if (normalized === 'high' || /^p1(?:\b|[\s:-])/.test(normalized)) {
+    return 'high';
+  }
+  if (normalized === 'medium' || normalized === 'normal' || /^p2(?:\b|[\s:-])/.test(normalized)) {
+    return 'normal';
+  }
+  if (normalized === 'low' || /^p3(?:\b|[\s:-])/.test(normalized)) {
+    return 'low';
+  }
+
+  return undefined;
+}
+
+function mapPriority(value: string | undefined, labels: string[]): TaskPriority {
+  const fromValue = normalizePriorityToken(value);
+  if (fromValue) {
+    return fromValue;
+  }
+
+  for (const label of labels) {
+    const trimmed = label.trim().toLowerCase();
+    const candidate = trimmed.startsWith('priority:')
+      ? trimmed.slice('priority:'.length).trim()
+      : trimmed;
+    const fromLabel = normalizePriorityToken(candidate);
+    if (fromLabel) {
+      return fromLabel;
+    }
+  }
+
+  return 'normal';
 }
 
 function mapReadiness(value: string | undefined): DispatchReadiness | undefined {
@@ -454,17 +484,17 @@ function buildGitHubImportPreview(input: GitHubImportPreviewRequest): GitHubImpo
   const issueNumber = input.issue.number ?? undefined;
   const issueBody = normalizeString(input.issue.body) ?? '';
   const targetRepo = firstProjectFieldValue(projectFields, ['Repo', 'Target Repo'])
-    ?? extractInlineField(issueBody, [/^target repo\s*:\s*(.+)$/im, /^repo\s*:\s*(.+)$/im])
+    ?? extractInlineField(issueBody, [/^target repo[^\S\r\n]*:[^\S\r\n]*(.+)$/im, /^repo[^\S\r\n]*:[^\S\r\n]*(.+)$/im])
     ?? (repoOwner && repoName ? `${repoOwner}/${repoName}` : undefined);
   const bodyReadiness = normalizeScalarSection(
     extractHeadingSection(issueBody, ['Readiness', 'Dispatch Readiness'])
-  ) ?? extractInlineField(issueBody, [/^readiness\s*:\s*(.+)$/im, /^dispatch readiness\s*:\s*(.+)$/im]);
+  ) ?? extractInlineField(issueBody, [/^readiness[^\S\r\n]*:[^\S\r\n]*(.+)$/im, /^dispatch readiness[^\S\r\n]*:[^\S\r\n]*(.+)$/im]);
   const bodyReviewMode = normalizeScalarSection(
     extractHeadingSection(issueBody, ['Review Mode', 'Review'])
-  ) ?? extractInlineField(issueBody, [/^review mode\s*:\s*(.+)$/im, /^review\s*:\s*(.+)$/im]);
+  ) ?? extractInlineField(issueBody, [/^review mode[^\S\r\n]*:[^\S\r\n]*(.+)$/im, /^review[^\S\r\n]*:[^\S\r\n]*(.+)$/im]);
   const bodyRisk = normalizeScalarSection(
     extractHeadingSection(issueBody, ['Risk', 'Risk Level'])
-  ) ?? extractInlineField(issueBody, [/^risk(?: level)?\s*:\s*(.+)$/im]);
+  ) ?? extractInlineField(issueBody, [/^risk(?: level)?[^\S\r\n]*:[^\S\r\n]*(.+)$/im]);
   const readiness = mapReadiness(firstProjectFieldValue(projectFields, ['Readiness']))
     ?? mapReadiness(bodyReadiness)
     ?? mapReadiness(labels.find((label) => label.startsWith('readiness:'))?.replace(/^readiness:/, ''));
@@ -474,10 +504,25 @@ function buildGitHubImportPreview(input: GitHubImportPreviewRequest): GitHubImpo
     ?? mapRisk(bodyRisk)
     ?? mapRisk(labels.find((label) => label.startsWith('risk:'))?.replace(/^risk:/, ''));
   const projectWorkstream = firstProjectFieldValue(projectFields, ['Project', 'Project/Workstream'])
-    ?? extractInlineField(issueBody, [/^project(?:\/workstream)?\s*:\s*(.+)$/im]);
+    ?? extractInlineField(issueBody, [/^project(?:\/workstream)?[^\S\r\n]*:[^\S\r\n]*(.+)$/im]);
   const impact = firstProjectFieldValue(projectFields, ['Impact'])
     ?? normalizeString(extractHeadingSection(issueBody, ['Impact', 'Expected Impact']))
-    ?? extractInlineField(issueBody, [/^impact\s*:\s*(.+)$/im]);
+    ?? extractInlineField(issueBody, [/^impact[^\S\r\n]*:[^\S\r\n]*(.+)$/im]);
+  const agent = firstProjectFieldValue(projectFields, ['Agent'])
+    ?? normalizeScalarSection(extractHeadingSection(issueBody, ['Agent'], { exact: true }))
+    ?? extractInlineField(issueBody, [/^agent[^\S\r\n]*:[^\S\r\n]*(.+)$/im])
+    ?? normalizeString(labels.find((label) => label.toLowerCase().startsWith('agent:'))?.slice('agent:'.length));
+  const taskType = firstProjectFieldValue(projectFields, ['Type'])
+    ?? normalizeScalarSection(extractHeadingSection(issueBody, ['Type'], { exact: true }))
+    ?? extractInlineField(issueBody, [/^type[^\S\r\n]*:[^\S\r\n]*(.+)$/im])
+    ?? normalizeString(labels.find((label) => label.toLowerCase().startsWith('type:'))?.slice('type:'.length));
+  const domain = firstProjectFieldValue(projectFields, ['Domain'])
+    ?? normalizeScalarSection(extractHeadingSection(issueBody, ['Domain'], { exact: true }))
+    ?? extractInlineField(issueBody, [/^domain[^\S\r\n]*:[^\S\r\n]*(.+)$/im])
+    ?? normalizeString(labels.find((label) => label.toLowerCase().startsWith('domain:'))?.slice('domain:'.length));
+  const priorityValue = firstProjectFieldValue(projectFields, ['Priority'])
+    ?? normalizeScalarSection(extractHeadingSection(issueBody, ['Priority']))
+    ?? extractInlineField(issueBody, [/^priority[^\S\r\n]*:[^\S\r\n]*(.+)$/im]);
 
   const dispatchMetadata = normalizeDispatchMetadata({
     source_issue_url: issueUrl,
@@ -507,6 +552,9 @@ function buildGitHubImportPreview(input: GitHubImportPreviewRequest): GitHubImpo
       normalizeListValue(firstProjectFieldValue(projectFields, ['Safety Rules', 'Guardrails'])),
       normalizeListSection(extractHeadingSection(issueBody, ['Safety Rules', 'Guardrails'])),
     ),
+    agent,
+    type: taskType,
+    domain,
   });
 
   const githubSource = issueUrl && issueNumber && repoOwner && repoName
@@ -522,7 +570,7 @@ function buildGitHubImportPreview(input: GitHubImportPreviewRequest): GitHubImpo
   return {
     title: normalizeString(input.issue.title) ?? 'Untitled GitHub issue import',
     description: issueBody || undefined,
-    priority: mapPriority(projectFieldValue(projectFields, 'Priority'), labels),
+    priority: mapPriority(priorityValue, labels),
     status: input.status ?? 'inbox',
     workspace_id: input.workspace_id ?? 'default',
     business_id: input.business_id ?? 'default',

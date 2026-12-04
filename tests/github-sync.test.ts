@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import {
   buildGitHubImportPreviewResponse,
+  buildTaskRefreshPlanFromGitHubPreview,
   buildTaskRefreshUpdateFromGitHubPreview,
   mergeGitHubSourceFromUpstream,
 } from '../src/lib/github-task-import';
@@ -1600,4 +1601,183 @@ test('#561 full join is not dispatchable', () => {
     { acceptance_criteria: [semicolonJoinedAc] },
   );
   assert.deepEqual(mixed?.acceptance_criteria, ['Local criterion stays if upstream is placeholder-only']);
+});
+
+test('buildGitHubImportPreviewResponse preserves priority (P0-P3 & labels), agent, type, domain, and local status', () => {
+  const fromProjectFields = buildGitHubImportPreviewResponse({
+    request: {
+      issue: {
+        number: 202,
+        title: 'MCK import drops fields',
+        body: 'Summary body',
+        html_url: 'https://github.com/iMelki/projects-ops/issues/202',
+        labels: [{ name: 'bug' }],
+      },
+      repository: {
+        full_name: 'iMelki/projects-ops',
+        name: 'projects-ops',
+        owner: { login: 'iMelki' },
+      },
+      project_fields: {
+        Priority: 'P1 - High',
+        Agent: 'Codex',
+        Type: 'Bug',
+        Domain: 'Ops',
+        Status: 'In Progress',
+      },
+      status: 'assigned',
+    },
+  });
+
+  assert.equal(fromProjectFields.preview.priority, 'high');
+  assert.equal(fromProjectFields.preview.status, 'assigned');
+  assert.equal(fromProjectFields.preview.dispatch_metadata?.agent, 'Codex');
+  assert.equal(fromProjectFields.preview.dispatch_metadata?.type, 'Bug');
+  assert.equal(fromProjectFields.preview.dispatch_metadata?.domain, 'Ops');
+
+  const fromLabelsAndBody = buildGitHubImportPreviewResponse({
+    request: {
+      issue: {
+        number: 203,
+        title: 'Fallback from labels and body',
+        body: 'Agent: Gemini\nType: Feature\nDomain: Frontend',
+        html_url: 'https://github.com/iMelki/projects-ops/issues/203',
+        labels: ['P0'],
+      },
+      repository: {
+        full_name: 'iMelki/projects-ops',
+      },
+    },
+  });
+
+  assert.equal(fromLabelsAndBody.preview.priority, 'urgent');
+  assert.equal(fromLabelsAndBody.preview.status, 'inbox');
+  assert.equal(fromLabelsAndBody.preview.dispatch_metadata?.agent, 'Gemini');
+  assert.equal(fromLabelsAndBody.preview.dispatch_metadata?.type, 'Feature');
+  assert.equal(fromLabelsAndBody.preview.dispatch_metadata?.domain, 'Frontend');
+
+  const refreshPlan = buildTaskRefreshPlanFromGitHubPreview(
+    {
+      title: 'Existing task',
+      description: 'Existing body',
+      priority: 'normal',
+      github_source: fromProjectFields.source_identity,
+      dispatch_metadata: { target_repo: 'iMelki/projects-ops' },
+    },
+    fromProjectFields.preview,
+  );
+
+  assert.equal(refreshPlan.update.priority, 'high');
+  assert.equal('status' in refreshPlan.update, false);
+  assert.equal(refreshPlan.update.dispatch_metadata?.agent, 'Codex');
+  assert.equal(refreshPlan.update.dispatch_metadata?.type, 'Bug');
+  assert.equal(refreshPlan.update.dispatch_metadata?.domain, 'Ops');
+});
+
+test('buildGitHubImportPreviewResponse does not let blank inline fields consume the next line', () => {
+  const preview = buildGitHubImportPreviewResponse({
+    request: {
+      issue: {
+        number: 204,
+        title: 'Blank inline fields fall back to labels',
+        body: [
+          'Agent:',
+          'Type: Feature',
+          'Domain:   ',
+          'Priority:',
+          'Target Repo: iMelki/mission-control-kanban',
+        ].join('\n'),
+        html_url: 'https://github.com/iMelki/projects-ops/issues/204',
+        labels: ['agent:Codex', 'domain:Backend', 'P1'],
+      },
+      repository: {
+        full_name: 'iMelki/projects-ops',
+      },
+    },
+  });
+
+  assert.equal(preview.preview.dispatch_metadata?.agent, 'Codex');
+  assert.equal(preview.preview.dispatch_metadata?.type, 'Feature');
+  assert.equal(preview.preview.dispatch_metadata?.domain, 'Backend');
+  assert.equal(preview.preview.priority, 'high');
+  assert.equal(preview.preview.dispatch_metadata?.target_repo, 'iMelki/mission-control-kanban');
+
+  const allBlank = buildGitHubImportPreviewResponse({
+    request: {
+      issue: {
+        number: 205,
+        title: 'Trailing blank inline fields stay undefined',
+        body: 'Agent:\nType:\nDomain:\nPriority:\nImpact: Keeps line boundaries',
+        html_url: 'https://github.com/iMelki/projects-ops/issues/205',
+      },
+      repository: {
+        full_name: 'iMelki/projects-ops',
+      },
+    },
+  });
+
+  assert.equal(allBlank.preview.dispatch_metadata?.agent, undefined);
+  assert.equal(allBlank.preview.dispatch_metadata?.type, undefined);
+  assert.equal(allBlank.preview.dispatch_metadata?.domain, undefined);
+  assert.equal(allBlank.preview.priority, 'normal');
+  assert.equal(allBlank.preview.dispatch_metadata?.impact, 'Keeps line boundaries');
+});
+
+test('buildGitHubImportPreviewResponse ignores headings that merely start with agent, type or domain', () => {
+  const preview = buildGitHubImportPreviewResponse({
+    request: {
+      issue: {
+        number: 206,
+        title: 'Template headings must not become field values',
+        body: [
+          '## Goal',
+          '',
+          'Ship it.',
+          '',
+          '## Agent Suitability',
+          '',
+          'Choose one:',
+          '',
+          '- Human Only',
+          '',
+          '## Type of change',
+          '',
+          '- [ ] Bug fix',
+          '- [x] Feature',
+          '',
+          '## Domain notes',
+          '',
+          'Anything goes here.',
+        ].join('\n'),
+        html_url: 'https://github.com/iMelki/projects-ops/issues/206',
+        labels: ['agent:codex', 'type:feature', 'domain:backend'],
+      },
+      repository: {
+        full_name: 'iMelki/projects-ops',
+      },
+    },
+  });
+
+  assert.equal(preview.preview.dispatch_metadata?.agent, 'codex');
+  assert.equal(preview.preview.dispatch_metadata?.type, 'feature');
+  assert.equal(preview.preview.dispatch_metadata?.domain, 'backend');
+
+  const exact = buildGitHubImportPreviewResponse({
+    request: {
+      issue: {
+        number: 207,
+        title: 'Exact headings still win over labels',
+        body: '## Agent\n\nGemini\n\n## type\n\nBug\n\n## DOMAIN\n\nOps\n',
+        html_url: 'https://github.com/iMelki/projects-ops/issues/207',
+        labels: ['agent:codex', 'type:feature', 'domain:backend'],
+      },
+      repository: {
+        full_name: 'iMelki/projects-ops',
+      },
+    },
+  });
+
+  assert.equal(exact.preview.dispatch_metadata?.agent, 'Gemini');
+  assert.equal(exact.preview.dispatch_metadata?.type, 'Bug');
+  assert.equal(exact.preview.dispatch_metadata?.domain, 'Ops');
 });

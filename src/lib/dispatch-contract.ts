@@ -15,6 +15,9 @@ export interface DispatchMetadata {
   impact?: string;
   rollback_plan?: string;
   safety_rules?: string[];
+  agent?: string;
+  type?: string;
+  domain?: string;
 }
 
 export interface DispatchValidationResult {
@@ -526,6 +529,9 @@ export function normalizeDispatchMetadata(input: unknown): DispatchMetadata | un
     impact: normalizeString(candidate.impact),
     rollback_plan: normalizeString(candidate.rollback_plan),
     safety_rules: normalizeStringArray(candidate.safety_rules),
+    agent: normalizeString(candidate.agent),
+    type: normalizeString(candidate.type),
+    domain: normalizeString(candidate.domain),
   };
 
   const hasAnyValue = Object.values(metadata).some((value) => {
