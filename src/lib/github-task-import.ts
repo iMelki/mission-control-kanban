@@ -134,7 +134,7 @@ function normalizeScalarSection(value: string | undefined): string | undefined {
   return items?.[0] ?? normalizeString(value);
 }
 
-function extractHeadingSection(body: string, headings: string[]): string | undefined {
+function extractHeadingSection(body: string, headings: string[], options: { exact?: boolean } = {}): string | undefined {
   const lines = body.split(/\r?\n/);
   const normalizedHeadings = headings.map((heading) => heading.toLowerCase());
   let active = false;
@@ -148,7 +148,11 @@ function extractHeadingSection(body: string, headings: string[]): string | undef
         break;
       }
 
-      active = normalizedHeadings.some((heading) => headingText === heading || headingText.startsWith(`${heading} `));
+      // Free-text fields (agent/type/domain) need an exact heading: a prefix match would
+      // capture template headings such as "Agent Suitability" or "Type of change".
+      active = normalizedHeadings.some(
+        (heading) => headingText === heading || (!options.exact && headingText.startsWith(`${heading} `)),
+      );
       continue;
     }
 
@@ -505,15 +509,15 @@ function buildGitHubImportPreview(input: GitHubImportPreviewRequest): GitHubImpo
     ?? normalizeString(extractHeadingSection(issueBody, ['Impact', 'Expected Impact']))
     ?? extractInlineField(issueBody, [/^impact[^\S\r\n]*:[^\S\r\n]*(.+)$/im]);
   const agent = firstProjectFieldValue(projectFields, ['Agent'])
-    ?? normalizeScalarSection(extractHeadingSection(issueBody, ['Agent']))
+    ?? normalizeScalarSection(extractHeadingSection(issueBody, ['Agent'], { exact: true }))
     ?? extractInlineField(issueBody, [/^agent[^\S\r\n]*:[^\S\r\n]*(.+)$/im])
     ?? normalizeString(labels.find((label) => label.toLowerCase().startsWith('agent:'))?.slice('agent:'.length));
   const taskType = firstProjectFieldValue(projectFields, ['Type'])
-    ?? normalizeScalarSection(extractHeadingSection(issueBody, ['Type']))
+    ?? normalizeScalarSection(extractHeadingSection(issueBody, ['Type'], { exact: true }))
     ?? extractInlineField(issueBody, [/^type[^\S\r\n]*:[^\S\r\n]*(.+)$/im])
     ?? normalizeString(labels.find((label) => label.toLowerCase().startsWith('type:'))?.slice('type:'.length));
   const domain = firstProjectFieldValue(projectFields, ['Domain'])
-    ?? normalizeScalarSection(extractHeadingSection(issueBody, ['Domain']))
+    ?? normalizeScalarSection(extractHeadingSection(issueBody, ['Domain'], { exact: true }))
     ?? extractInlineField(issueBody, [/^domain[^\S\r\n]*:[^\S\r\n]*(.+)$/im])
     ?? normalizeString(labels.find((label) => label.toLowerCase().startsWith('domain:'))?.slice('domain:'.length));
   const priorityValue = firstProjectFieldValue(projectFields, ['Priority'])

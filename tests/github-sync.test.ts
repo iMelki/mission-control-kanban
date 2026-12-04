@@ -1722,3 +1722,62 @@ test('buildGitHubImportPreviewResponse does not let blank inline fields consume 
   assert.equal(allBlank.preview.priority, 'normal');
   assert.equal(allBlank.preview.dispatch_metadata?.impact, 'Keeps line boundaries');
 });
+
+test('buildGitHubImportPreviewResponse ignores headings that merely start with agent, type or domain', () => {
+  const preview = buildGitHubImportPreviewResponse({
+    request: {
+      issue: {
+        number: 206,
+        title: 'Template headings must not become field values',
+        body: [
+          '## Goal',
+          '',
+          'Ship it.',
+          '',
+          '## Agent Suitability',
+          '',
+          'Choose one:',
+          '',
+          '- Human Only',
+          '',
+          '## Type of change',
+          '',
+          '- [ ] Bug fix',
+          '- [x] Feature',
+          '',
+          '## Domain notes',
+          '',
+          'Anything goes here.',
+        ].join('\n'),
+        html_url: 'https://github.com/iMelki/projects-ops/issues/206',
+        labels: ['agent:codex', 'type:feature', 'domain:backend'],
+      },
+      repository: {
+        full_name: 'iMelki/projects-ops',
+      },
+    },
+  });
+
+  assert.equal(preview.preview.dispatch_metadata?.agent, 'codex');
+  assert.equal(preview.preview.dispatch_metadata?.type, 'feature');
+  assert.equal(preview.preview.dispatch_metadata?.domain, 'backend');
+
+  const exact = buildGitHubImportPreviewResponse({
+    request: {
+      issue: {
+        number: 207,
+        title: 'Exact headings still win over labels',
+        body: '## Agent\n\nGemini\n\n## type\n\nBug\n\n## DOMAIN\n\nOps\n',
+        html_url: 'https://github.com/iMelki/projects-ops/issues/207',
+        labels: ['agent:codex', 'type:feature', 'domain:backend'],
+      },
+      repository: {
+        full_name: 'iMelki/projects-ops',
+      },
+    },
+  });
+
+  assert.equal(exact.preview.dispatch_metadata?.agent, 'Gemini');
+  assert.equal(exact.preview.dispatch_metadata?.type, 'Bug');
+  assert.equal(exact.preview.dispatch_metadata?.domain, 'Ops');
+});
