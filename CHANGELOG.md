@@ -38,6 +38,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Closed GitHub issues can move to Done without a dispatch contract (2026-12-05)** -
+  `PATCH /api/tasks/{id}` with `{"status":"done"}` no longer returns 409 when
+  the linked issue is already closed. The task records
+  `done_exemption: "closed_on_github"` and `done_exemption_at`. The PATCH does
+  not change `dispatch_metadata` or `github_source`, and it does not call
+  GitHub: the open/closed state is the value sync already stored
+  (`source_issue_state`, exposed as `github_source.state`), or `issue_closed`
+  on the latest needs-evidence sync event when that column is empty. Open
+  issues still need the full contract, and so does every column other than
+  Done. A GitHub sync dry run classifies "issue closed, card not Done" as
+  `auto_resolve` (the card can be moved to Done) instead of contract-blocked
+  drift. Project Status Blocked is unchanged
+  ([#214](https://github.com/iMelki/mission-control-kanban/issues/214)).
+
 - **`dev:n8n` binds MCK to 127.0.0.1 only (2026-11-12)** - `npm run dev:n8n`
   used `--hostname 0.0.0.0`, which published the Next dev server on every
   interface. It now binds `127.0.0.1:3021`.

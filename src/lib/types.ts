@@ -101,6 +101,11 @@ export interface GitHubSourceIdentity {
   issue_number: number;
   issue_url: string;
   project_item_id?: string;
+  /**
+   * Open or closed, from the last Project read (`tasks.source_issue_state`).
+   * Absent until sync has stored it. Not part of the source identity merge.
+   */
+  state?: 'open' | 'closed';
 }
 
 export interface TaskDependencySummary {
@@ -138,6 +143,13 @@ export interface Task {
   field_tombstones?: TaskFieldTombstone[];
   /** Flags the last applied GitHub sync left on the card. */
   sync_flags?: TaskSyncFlags;
+  /**
+   * Why this card was allowed into Done without a complete dispatch contract.
+   * `closed_on_github` means the linked issue was already closed.
+   */
+  done_exemption?: string;
+  /** UTC ISO timestamp recorded with `done_exemption`. */
+  done_exemption_at?: string;
   // Joined fields
   assigned_agent?: Agent;
   created_by_agent?: Agent;

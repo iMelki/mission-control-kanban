@@ -9,7 +9,7 @@ import {
   validateDispatchMetadata,
   requiresDispatchContractBeforeWorkStarts,
 } from '@/lib/dispatch-contract';
-import { deriveGitHubSourceIdentity, normalizeGitHubSourceIdentity } from '@/lib/github-task-import';
+import { deriveGitHubSourceIdentity, normalizeGitHubIssueState, normalizeGitHubSourceIdentity, withGitHubIssueState } from '@/lib/github-task-import';
 import { normalizeAgentRuntimeType, normalizeDispatchEnabled, shouldAutoDispatchAgent } from '@/lib/agent-runtimes';
 import { listTaskDependencies } from '@/lib/task-dependencies';
 import { parseSyncFlags } from '@/lib/github-project-sync';
@@ -30,6 +30,9 @@ type TaskRow = Omit<Task, 'sync_flags'> & {
   source_issue_number?: number | null;
   source_issue_url?: string | null;
   source_project_item_id?: string | null;
+  source_issue_state?: string | null;
+  done_exemption?: string | null;
+  done_exemption_at?: string | null;
   sync_flags?: string | null;
   github_last_read_at?: string | null;
   github_missing_reads?: number | null;
@@ -46,21 +49,26 @@ function decorateTask(task: TaskRow) {
     source_issue_number,
     source_issue_url,
     source_project_item_id,
+    source_issue_state,
+    done_exemption,
+    done_exemption_at,
     ...rest
   } = task;
   const dispatchMetadata = parseDispatchMetadata(task.dispatch_metadata);
   const validation = validateDispatchMetadata(dispatchMetadata);
-  const githubSource = normalizeGitHubSourceIdentity({
+  const githubSource = withGitHubIssueState(normalizeGitHubSourceIdentity({
     repo_owner: source_repo_owner,
     repo_name: source_repo_name,
     issue_number: source_issue_number,
     issue_url: source_issue_url,
     project_item_id: source_project_item_id,
-  });
+  }), source_issue_state);
 
   return {
     ...rest,
     github_source: githubSource,
+    done_exemption: done_exemption || undefined,
+    done_exemption_at: done_exemption_at || undefined,
     dispatch_metadata: dispatchMetadata,
     sync_flags: parseSyncFlags(sync_flags),
     dispatch_ready: validation.canDispatch,
@@ -111,6 +119,33 @@ export async function GET(
     console.error('Failed to fetch task:', error);
     return NextResponse.json({ error: 'Failed to fetch task' }, { status: 500 });
   }
+}
+
+/**
+ * Issue open/closed without a live GitHub call. Prefer the state sync stored
+ * on the task. If that column is empty, use `issue_closed` from the latest
+ * needs-evidence sync event, which the Project read already recorded.
+ */
+function readStoredGitHubIssueState(taskId: string, stored: unknown): 'open' | 'closed' | undefined {
+  const column = normalizeGitHubIssueState(stored);
+  if (column) return column;
+
+  const event = queryOne<{ metadata: string | null }>(
+    `SELECT metadata FROM events
+     WHERE task_id = ? AND type = 'task_needs_evidence' AND metadata IS NOT NULL
+     ORDER BY created_at DESC
+     LIMIT 1`,
+    [taskId],
+  );
+  if (!event?.metadata) return undefined;
+  try {
+    const parsed = JSON.parse(event.metadata) as { issue_closed?: unknown };
+    if (parsed.issue_closed === true) return 'closed';
+    if (parsed.issue_closed === false) return 'open';
+  } catch {
+    return undefined;
+  }
+  return undefined;
 }
 
 // PATCH /api/tasks/[id] - Update a task
@@ -247,17 +282,39 @@ export async function PATCH(
       ? parseDispatchMetadata(body.dispatch_metadata)
       : parseDispatchMetadata(existing.dispatch_metadata);
 
+    // Closed issues are already finished upstream. Done does not need a
+    // dispatch contract; every other active status still does. State comes
+    // from the column sync stored, or from sync evidence already on the task.
+    // This does not call GitHub.
+    const linkedIssueState = effectiveGitHubSource
+      ? readStoredGitHubIssueState(id, existing.source_issue_state)
+      : undefined;
+    const contractValidation = validateDispatchMetadata(effectiveDispatchMetadata);
+    const movingToDone = body.status === 'done' && existing.status !== 'done';
+    const closedIssueDoneExemption = Boolean(
+      effectiveGitHubSource
+      && movingToDone
+      && linkedIssueState === 'closed'
+      && !contractValidation.canDispatch
+    );
+
     if (body.status !== undefined && requiresDispatchContractBeforeWorkStarts(body.status) && effectiveGitHubSource) {
-      const validation = validateDispatchMetadata(effectiveDispatchMetadata);
-      if (!validation.canDispatch) {
+      if (!contractValidation.canDispatch && !(body.status === 'done' && linkedIssueState === 'closed')) {
         return NextResponse.json(
           {
             error: `Imported GitHub tasks cannot enter ${body.status} until the dispatch contract is complete`,
-            blockers: validation.blockers,
+            blockers: contractValidation.blockers,
           },
           { status: 409 }
         );
       }
+    }
+
+    if (closedIssueDoneExemption) {
+      updates.push('done_exemption = ?');
+      values.push('closed_on_github');
+      updates.push('done_exemption_at = ?');
+      values.push(now);
     }
 
     // Track if we need to dispatch task

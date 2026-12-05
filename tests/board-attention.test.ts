@@ -319,6 +319,26 @@ const LANES: Record<TaskStatus, string> = {
 const gatedCard = { id: 'gh-1', title: 'Imported issue', status: 'inbox' as TaskStatus, github_source: githubSource };
 const localCard = { id: 'local-1', title: 'Local note', status: 'inbox' as TaskStatus, github_source: undefined };
 
+test('a closed GitHub issue can move to Done without a contract; an open one and other columns stay gated', () => {
+  const incomplete = { ...READY_CONTRACT, rollback_plan: undefined };
+  const closed = {
+    ...gatedCard,
+    github_source: { ...githubSource, state: 'closed' as const },
+    dispatch_metadata: incomplete,
+  };
+  const open = {
+    ...gatedCard,
+    github_source: { ...githubSource, state: 'open' as const },
+    dispatch_metadata: incomplete,
+  };
+  assert.equal(isGatedByDispatchContract(closed, 'done'), false);
+  assert.equal(decideMove(closed, 'done'), 'move');
+  assert.equal(isGatedByDispatchContract(closed, 'assigned'), true);
+  assert.equal(isGatedByDispatchContract(open, 'done'), true);
+  assert.equal(decideMove(open, 'done'), 'gated');
+  assert.equal(isGatedByDispatchContract({ ...gatedCard, dispatch_metadata: incomplete }, 'done'), true);
+});
+
 function dropEnd(cards: { id: string; title: string; status: TaskStatus; github_source?: typeof githubSource }[], activeId: string, overId: string | null) {
   const announcements = buildBoardAnnouncements({
     tasks: cards,

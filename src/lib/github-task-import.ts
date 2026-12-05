@@ -344,6 +344,39 @@ export function normalizeGitHubSourceIdentity(input: unknown): GitHubSourceIdent
   };
 }
 
+export type GitHubIssueState = 'open' | 'closed';
+
+/** Issue.state from a Project read, or the boolean `closed` flag on the same payload. */
+export function normalizeGitHubIssueState(value: unknown): GitHubIssueState | undefined {
+  if (value === true) return 'closed';
+  if (value === false) return 'open';
+  if (typeof value !== 'string') return undefined;
+  const normalized = value.trim().toLowerCase();
+  if (normalized === 'closed') return 'closed';
+  if (normalized === 'open') return 'open';
+  return undefined;
+}
+
+export function issueStateFromProjectContent(
+  content: { state?: string | null; closed?: boolean | null } | null | undefined,
+): GitHubIssueState | undefined {
+  const fromState = normalizeGitHubIssueState(content?.state);
+  if (fromState) return fromState;
+  if (content?.closed === true) return 'closed';
+  if (content?.closed === false) return 'open';
+  return undefined;
+}
+
+/** Attach the stored issue state without changing identity fields. */
+export function withGitHubIssueState(
+  source: GitHubSourceIdentity | undefined,
+  state: unknown,
+): GitHubSourceIdentity | undefined {
+  if (!source) return undefined;
+  const normalized = normalizeGitHubIssueState(state);
+  return normalized ? { ...source, state: normalized } : source;
+}
+
 function isUsableGitHubSourceSubfield(value: unknown): boolean {
   if (value == null) {
     return false;

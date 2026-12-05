@@ -100,6 +100,7 @@ async function main() {
         would_update: result.updated,
         would_reconcile_status: result.status_reconciled,
         needs_evidence: result.needs_evidence,
+        auto_resolvable: result.auto_resolvable,
         placeholder_contract_drift: result.placeholder_contract_drift,
         drift_warnings: result.upstream_drift_warnings,
         would_write_tombstones: result.tombstones,
@@ -108,7 +109,7 @@ async function main() {
       };
       console.log(JSON.stringify(summary));
       for (const detail of result.details) {
-        if (['tombstone', 'needs_evidence', 'drift', 'error', 'import', 'status_reconcile'].includes(detail.action)) {
+        if (['tombstone', 'needs_evidence', 'drift', 'auto_resolve', 'error', 'import', 'status_reconcile'].includes(detail.action)) {
           console.log(`  ${detail.action.padEnd(16)} ${detail.issue ?? '-'} ${detail.field ?? ''} ${detail.reason ?? ''}`.trimEnd());
         }
       }

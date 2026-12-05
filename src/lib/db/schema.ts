@@ -66,6 +66,9 @@ CREATE TABLE IF NOT EXISTS tasks (
   source_issue_number INTEGER,
   source_issue_url TEXT,
   source_project_item_id TEXT,
+  source_issue_state TEXT,
+  done_exemption TEXT,
+  done_exemption_at TEXT,
   dispatch_metadata TEXT,
   created_at TEXT DEFAULT (datetime('now')),
   updated_at TEXT DEFAULT (datetime('now'))

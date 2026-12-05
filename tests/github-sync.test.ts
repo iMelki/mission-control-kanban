@@ -171,6 +171,18 @@ test('GitHub Project status mapping reconciles upstream Done without inventing a
     reconcileGitHubProjectStatus({ currentStatus: 'in_progress', projectStatus: 'Blocked' }).drift_warning ?? '',
     /no first-class MCK column/i
   );
+
+  const closedInbox = reconcileGitHubProjectStatus({ currentStatus: 'inbox', issueClosed: true, projectStatus: 'Inbox' });
+  assert.equal(closedInbox.local_status, undefined);
+  assert.equal(closedInbox.auto_resolvable, true);
+  assert.equal(closedInbox.drift_warning, undefined);
+  assert.equal(closedInbox.needs_evidence, undefined);
+  assert.equal(closedInbox.reason, 'GitHub issue closed, card in Inbox; the card can be moved to Done.');
+
+  const closedBlocked = reconcileGitHubProjectStatus({ currentStatus: 'inbox', issueClosed: true, projectStatus: 'Blocked' });
+  assert.match(closedBlocked.drift_warning ?? '', /no first-class MCK column/i);
+  assert.equal(closedBlocked.needs_evidence, true);
+  assert.equal(closedBlocked.auto_resolvable, undefined);
 });
 
 test('MCK n8n sync payload normalization records alert state and run scope', () => {

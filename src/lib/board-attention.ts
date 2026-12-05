@@ -130,9 +130,10 @@ export function isGatedByDispatchContract(
   task: Pick<Task, 'github_source' | 'dispatch_metadata'>,
   targetStatus: TaskStatus,
 ): boolean {
-  return Boolean(task.github_source)
-    && requiresDispatchContractBeforeWorkStarts(targetStatus)
-    && !validateDispatchMetadata(task.dispatch_metadata).canDispatch;
+  if (!task.github_source || !requiresDispatchContractBeforeWorkStarts(targetStatus)) return false;
+  // A closed linked issue may enter Done without a contract. Other columns stay gated.
+  if (targetStatus === 'done' && task.github_source.state === 'closed') return false;
+  return !validateDispatchMetadata(task.dispatch_metadata).canDispatch;
 }
 
 export type MoveDecision = 'stay' | 'saving' | 'gated' | 'move';

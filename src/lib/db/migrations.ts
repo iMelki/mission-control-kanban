@@ -789,6 +789,27 @@ const migrations: Migration[] = [
       }
     }
   },
+  {
+    id: '024',
+    name: 'add_closed_issue_done_exemption',
+    up: (db) => {
+      // Issue open/closed from the Project read sync already performs, and the
+      // audit mark when a closed issue is moved to Done without a contract.
+      const columns = new Set(
+        (db.prepare('PRAGMA table_info(tasks)').all() as Array<{ name: string }>).map((column) => column.name)
+      );
+      const additions: Array<[string, string]> = [
+        ['source_issue_state', 'ALTER TABLE tasks ADD COLUMN source_issue_state TEXT'],
+        ['done_exemption', 'ALTER TABLE tasks ADD COLUMN done_exemption TEXT'],
+        ['done_exemption_at', 'ALTER TABLE tasks ADD COLUMN done_exemption_at TEXT'],
+      ];
+      for (const [column, statement] of additions) {
+        if (!columns.has(column)) {
+          db.exec(statement);
+        }
+      }
+    }
+  },
 ];
 
 /**
