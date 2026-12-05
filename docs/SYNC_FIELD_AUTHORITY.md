@@ -42,7 +42,7 @@ Code references are to `dev` at `43820e9`. #212 merged to `dev` as
 | --- | --- | --- | --- |
 | Title | GitHub issue | `tasks.title` | Refreshed from the issue. A default title (`'Untitled GitHub issue'` in the sync, `'Untitled GitHub issue import'` in the preview) is a placeholder and never replaces a real title (section 5, rule 7). |
 | Body | GitHub issue | `tasks.description` | Refreshed from the issue. An empty body keeps the local value (`description: issueBody \|\| undefined`, then `preview.description ?? currentTask.description`). A placeholder-only body is treated like an empty one (section 5, rule 7). |
-| State (open or closed) | GitHub issue | Not stored as a field. Feeds status reconciliation only. | See section 6. |
+| State (open or closed) | GitHub issue | `tasks.source_issue_state`, exposed as `github_source.state`. Filled from the Project read sync already performs (`Issue.state` / `closed`). PATCH does not call GitHub. | See section 6. A closed issue may be moved to Done without a dispatch contract; that move records `done_exemption`. |
 | Labels | GitHub issue | Not stored as a field. `priority:`, `readiness:` and `risk:` labels feed `priority`, `dispatch_metadata.readiness` and `dispatch_metadata.risk_level` as a fallback after Project fields and body sections. | MCK never writes labels. |
 | Status | GitHub Project (`Status` field) | `tasks.status` (the MCK column) | The column follows Project Status, except Done and Review, which need evidence. See section 6. |
 | Dispatch contract (`dispatch_metadata.*`) | Merged per field, owner per key in section 7 | `tasks.dispatch_metadata` (JSON) | See sections 3 to 5 and 7. |
@@ -252,11 +252,12 @@ merges, a Done or Review column on MCK is not proof that anything shipped.
    - a closed issue with a linked `main` merge or explicit closing evidence (a
      closing comment or close reason that names what shipped).
 3. **No evidence, no move, never silent.** When Project Status is Done or
-   Review (or the issue is closed) without evidence, the card stays in its
-   current column, gets a visible `needs evidence` flag on the card, and the
-   sync writes a reconcile log entry (`status_reconcile` detail and activity)
-   naming the issue, the upstream Status or close, and the missing evidence.
-   This applies to closed issues too.
+   Review without evidence, the card stays in its current column, gets a
+   visible `needs evidence` flag on the card, and the sync writes a reconcile
+   log entry (`status_reconcile` detail and activity) naming the issue, the
+   upstream Status, and the missing evidence. A closed issue that is not
+   Project Status Done, Review, or Blocked stays in its column too, and is
+   reported as auto-resolvable rather than drift. See the exemption below.
 4. **A dev-only merge is never evidence.** A merge into `dev` (or any non-main
    branch) never moves a card to Done or Review, in MCK or on the Project.
 5. **A local Done never closes a GitHub issue.** No MCK code path may call the
@@ -264,6 +265,18 @@ merges, a Done or Review column on MCK is not proof that anything shipped.
 6. **Write-back never promotes without evidence.** Write-back of
    `Status = Done` or `Status = Review` is refused or skipped (with a reason in
    the plan) unless rule 2 evidence exists for that issue.
+
+**Operator Done exemption (closed issues).** Sync still does not move a card
+to Done without evidence. Separately, `PATCH /api/tasks/:id` with
+`{"status":"done"}` succeeds for an imported card whose stored issue state is
+closed even when the dispatch contract is incomplete. The PATCH records
+`done_exemption = closed_on_github` and `done_exemption_at`, and does not
+change `dispatch_metadata` or `github_source`. Open issues, and issues whose
+state is neither stored nor present on an existing sync event, still need the
+full contract. Other active columns still need it too. A dry run reports
+"issue closed, card not Done" as `auto_resolve` rather than drift. Project
+Status Blocked stays the kanban#214 drift warning, including when the issue
+is also closed.
 
 ## 7. Local-only fields and the #212 Security decision
 

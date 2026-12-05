@@ -344,6 +344,83 @@ export function normalizeGitHubSourceIdentity(input: unknown): GitHubSourceIdent
   };
 }
 
+export type GitHubIssueState = 'open' | 'closed';
+
+/** Issue.state from a Project read, or the boolean `closed` flag on the same payload. */
+export function normalizeGitHubIssueState(value: unknown): GitHubIssueState | undefined {
+  if (value === true) return 'closed';
+  if (value === false) return 'open';
+  if (typeof value !== 'string') return undefined;
+  const normalized = value.trim().toLowerCase();
+  if (normalized === 'closed') return 'closed';
+  if (normalized === 'open') return 'open';
+  return undefined;
+}
+
+export function issueStateFromProjectContent(
+  content: { state?: string | null; closed?: boolean | null } | null | undefined,
+): GitHubIssueState | undefined {
+  const fromState = normalizeGitHubIssueState(content?.state);
+  if (fromState) return fromState;
+  if (content?.closed === true) return 'closed';
+  if (content?.closed === false) return 'open';
+  return undefined;
+}
+
+/** Attach the stored issue state without changing identity fields. */
+export function withGitHubIssueState(
+  source: GitHubSourceIdentity | undefined,
+  state: unknown,
+): GitHubSourceIdentity | undefined {
+  if (!source) return undefined;
+  const normalized = normalizeGitHubIssueState(state);
+  return normalized ? { ...source, state: normalized } : source;
+}
+
+export function githubIssueIdentityKey(
+  source: Pick<GitHubSourceIdentity, 'repo_owner' | 'repo_name' | 'issue_number'>,
+): string {
+  return `${source.repo_owner}/${source.repo_name}#${source.issue_number}`.toLowerCase();
+}
+
+/**
+ * State that may exempt a card into Done.
+ * Proof is the column already stored for this same issue, or a
+ * needs-evidence event that names this issue. A relink ignores the previous
+ * column. A request body is never proof. Missing proof stays unknown.
+ */
+export function resolveLinkedIssueState(input: {
+  storedState: unknown;
+  identityChanged: boolean;
+  events: ReadonlyArray<{ metadata?: string | null }>;
+  issue: Pick<GitHubSourceIdentity, 'repo_owner' | 'repo_name' | 'issue_number'>;
+}): GitHubIssueState | undefined {
+  const key = githubIssueIdentityKey(input.issue);
+  const fromEvents = (requireNamedSource: boolean): GitHubIssueState | undefined => {
+    for (const event of input.events) {
+      if (!event.metadata) continue;
+      let parsed: { issue_closed?: unknown; source?: unknown };
+      try {
+        parsed = JSON.parse(event.metadata) as { issue_closed?: unknown; source?: unknown };
+      } catch {
+        continue;
+      }
+      const named = typeof parsed.source === 'string' ? parsed.source.trim().toLowerCase() : '';
+      if (named && named !== key) continue;
+      if (requireNamedSource && named !== key) continue;
+      const state = parsed.issue_closed === true ? 'closed' : parsed.issue_closed === false ? 'open' : undefined;
+      if (state) return state;
+    }
+    return undefined;
+  };
+
+  if (input.identityChanged) return fromEvents(true);
+
+  const stored = normalizeGitHubIssueState(input.storedState);
+  if (stored) return stored;
+  return fromEvents(false);
+}
+
 function isUsableGitHubSourceSubfield(value: unknown): boolean {
   if (value == null) {
     return false;

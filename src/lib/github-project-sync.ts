@@ -17,6 +17,7 @@ import {
 import {
   buildGitHubImportPreviewResponse,
   buildTaskRefreshPlanFromGitHubPreview,
+  issueStateFromProjectContent,
   normalizeGitHubSourceIdentity,
   type GitHubImportPreviewTask,
   type GitHubTaskRefreshPlan,
@@ -290,6 +291,11 @@ export interface GitHubProjectWorkspaceSyncResult {
   upstream_drift_warnings: number;
   /** Cards that stayed put because Done or Review lacked evidence. */
   needs_evidence: number;
+  /**
+   * Closed issue, card not Done, and not the Blocked-column case: the card
+   * can be moved to Done. Not drift, and sync does not move it by itself.
+   */
+  auto_resolvable: number;
   /** Done cards newly flagged for a placeholder-only contract (once per contract fingerprint). */
   placeholder_contract_drift: number;
   /** Tombstones written (apply) or that would be written (dry run). */
@@ -306,7 +312,7 @@ export interface GitHubProjectWorkspaceSyncResult {
   removed_from_project: number;
   errors: string[];
   details: Array<{
-    action: 'import' | 'update' | 'move' | 'skip' | 'status_reconcile' | 'drift' | 'tombstone' | 'error';
+    action: 'import' | 'update' | 'move' | 'skip' | 'status_reconcile' | 'drift' | 'auto_resolve' | 'tombstone' | 'error';
     issue?: string;
     task_id?: string;
     reason?: string;
@@ -623,6 +629,11 @@ export interface GitHubProjectStatusReconciliation {
   drift_warning?: string;
   /** Done or Review was asked for without evidence; the card did not move. */
   needs_evidence?: boolean;
+  /**
+   * The issue is closed and the card is not Done. Sync does not move it;
+   * an operator can, without a dispatch contract.
+   */
+  auto_resolvable?: boolean;
 }
 
 function normalizeStatusText(value: unknown): string | undefined {
@@ -675,6 +686,13 @@ function columnLabel(status: TaskStatus): string {
   return status.replace(/_/g, ' ');
 }
 
+/** Stable dry-run sentence for a closed issue whose card is not Done. */
+export function closedIssueAutoResolveReason(currentStatus: TaskStatus): string {
+  const label = columnLabel(currentStatus);
+  const titled = label.charAt(0).toUpperCase() + label.slice(1);
+  return `GitHub issue closed, card in ${titled}; the card can be moved to Done.`;
+}
+
 /**
  * Derive the local column from GitHub. docs/SYNC_FIELD_AUTHORITY.md section 6
  * and CTO's rulings of 2026-11-19 14:41 IST:
@@ -683,8 +701,14 @@ function columnLabel(status: TaskStatus): string {
  * - Done and Review need evidence: a merged PR into `main` (or the production
  *   branch), or a closed issue with a linked main merge or a closing comment
  *   naming what shipped. A merge into `dev` is never evidence.
- * - Without evidence the card stays in its current column and the result
- *   carries `needs_evidence` plus a drift warning, so it is never silent.
+ * - Without evidence, Project Status Done or Review leaves the card in its
+ *   current column and the result carries `needs_evidence` plus a drift
+ *   warning, so it is never silent.
+ * - A closed issue whose Project Status is not Done, Review, or Blocked does
+ *   not move the card either. It is auto-resolvable: an operator can move it
+ *   to Done without a dispatch contract. That is not drift.
+ * - Project Status Blocked keeps its drift warning (kanban#214), including
+ *   when the issue is also closed.
  */
 export function reconcileGitHubProjectStatus(input: {
   currentStatus: TaskStatus;
@@ -738,12 +762,22 @@ export function reconcileGitHubProjectStatus(input: {
 
   const base = reconcileFromProjectStatus(current, upstreamStatus, input.projectStatus);
   if (input.issueClosed && current !== 'done') {
-    const warning = `${NEEDS_EVIDENCE_PREFIX} GitHub issue is closed but there is no main merge or closing evidence; the card is not moved to Done.`;
-    // An unevidenced close keeps the card in its column: no local_status.
+    // kanban#214: Blocked still has no column. Keep that drift, including the
+    // unevidenced-close note, and do not reclassify it as auto-resolvable.
+    if (upstreamStatus === 'blocked') {
+      const warning = `${NEEDS_EVIDENCE_PREFIX} GitHub issue is closed but there is no main merge or closing evidence; the card is not moved to Done.`;
+      return {
+        upstream_status: base.upstream_status,
+        needs_evidence: true,
+        drift_warning: base.drift_warning ? `${warning} ${base.drift_warning}` : warning,
+      };
+    }
+    // The card stays put. The contract no longer blocks Done, so this is not
+    // drift a person has to unblock.
     return {
       upstream_status: base.upstream_status,
-      needs_evidence: true,
-      drift_warning: base.drift_warning ? `${warning} ${base.drift_warning}` : warning,
+      auto_resolvable: true,
+      reason: closedIssueAutoResolveReason(current),
     };
   }
   return base;
@@ -1106,6 +1140,22 @@ function pushPlaceholderContractDrift(
   });
 }
 
+function pushClosedIssueAutoResolve(
+  result: GitHubProjectWorkspaceSyncResult,
+  issueRef: string,
+  taskId: string,
+  reconciliation: GitHubProjectStatusReconciliation,
+): void {
+  if (!reconciliation.auto_resolvable) return;
+  result.auto_resolvable += 1;
+  result.details.push({
+    action: 'auto_resolve',
+    issue: issueRef,
+    task_id: taskId,
+    reason: reconciliation.reason,
+  });
+}
+
 function pushLocalOwnedDrift(
   result: GitHubProjectWorkspaceSyncResult,
   issueRef: string,
@@ -1226,6 +1276,7 @@ export async function syncLoadedGitHubProjectWorkspace(
     status_reconciled: 0,
     upstream_drift_warnings: 0,
     needs_evidence: 0,
+    auto_resolvable: 0,
     placeholder_contract_drift: 0,
     tombstones: 0,
     sync_run_id: options.syncRunId?.trim() || uuidv4(),
@@ -1371,6 +1422,7 @@ export async function syncLoadedGitHubProjectWorkspace(
       ...extractCloseEvidence(content),
       ...(pullRequestEvidence.get(issueRef.toLowerCase()) ?? []),
     ];
+    const issueState = issueStateFromProjectContent(content);
 
     if (options.dryRun) {
       if (existing) {
@@ -1434,6 +1486,7 @@ export async function syncLoadedGitHubProjectWorkspace(
             reason: reconciliation.drift_warning,
           });
         }
+        pushClosedIssueAutoResolve(result, issueRef, existing.id, reconciliation);
         pushLocalOwnedDrift(result, issueRef, existing.id, refresh.plan);
         pushPlaceholderContractDrift(result, issueRef, existing.id, refresh.placeholderContract);
         for (const tombstone of wouldTombstone) {
@@ -1494,6 +1547,7 @@ export async function syncLoadedGitHubProjectWorkspace(
                  source_issue_number = ?,
                  source_issue_url = ?,
                  source_project_item_id = ?,
+                 source_issue_state = COALESCE(?, source_issue_state),
                  dispatch_metadata = ?,
                  status = ?,
                  sync_flags = ?,
@@ -1513,6 +1567,7 @@ export async function syncLoadedGitHubProjectWorkspace(
               mergedSource.issue_number,
               mergedSource.issue_url,
               mergedSource.project_item_id ?? null,
+              issueState ?? null,
               serializeDispatchMetadata(patch.dispatch_metadata),
               reconciledStatus,
               serializeSyncFlags({
@@ -1584,6 +1639,7 @@ export async function syncLoadedGitHubProjectWorkspace(
               reason: reconciliation.drift_warning,
             });
           }
+          pushClosedIssueAutoResolve(result, issueRef, existing.id, reconciliation);
           if (reconciliation.needs_evidence) {
             // Never silent: the card keeps its column, and its activity log
             // shows why it did not move.
@@ -1642,9 +1698,9 @@ export async function syncLoadedGitHubProjectWorkspace(
           `INSERT INTO tasks (
              id, title, description, status, priority, workspace_id, business_id,
              source_repo_owner, source_repo_name, source_issue_number, source_issue_url,
-             source_project_item_id, dispatch_metadata, github_last_read_at, created_at, updated_at
+             source_project_item_id, source_issue_state, dispatch_metadata, github_last_read_at, created_at, updated_at
            )
-           VALUES (?, ?, ?, 'inbox', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           VALUES (?, ?, ?, 'inbox', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             taskId,
             preview.title,
@@ -1657,6 +1713,7 @@ export async function syncLoadedGitHubProjectWorkspace(
             source.issue_number,
             source.issue_url,
             source.project_item_id ?? null,
+            issueState ?? null,
             serializeDispatchMetadata(buildImportDispatchMetadata(preview.dispatch_metadata)),
             result.read_at,
             now,

@@ -8,7 +8,8 @@ import {
   validateDispatchMetadata,
   requiresDispatchContractBeforeWorkStarts,
 } from '@/lib/dispatch-contract';
-import { deriveGitHubSourceIdentity, normalizeGitHubSourceIdentity } from '@/lib/github-task-import';
+import { deriveGitHubSourceIdentity, normalizeGitHubIssueState, normalizeGitHubSourceIdentity, withGitHubIssueState } from '@/lib/github-task-import';
+import { issueStateForStoredTask, needsEvidenceEventsByTask } from '@/lib/github-issue-state';
 import type { Task, CreateTaskRequest, Agent } from '@/lib/types';
 import { normalizeAgentRuntimeType, normalizeDispatchEnabled } from '@/lib/agent-runtimes';
 import { listTaskDependenciesForTasks } from '@/lib/task-dependencies';
@@ -27,12 +28,15 @@ type TaskRow = Omit<Task, 'sync_flags'> & {
   source_issue_number?: number | null;
   source_issue_url?: string | null;
   source_project_item_id?: string | null;
+  source_issue_state?: string | null;
+  done_exemption?: string | null;
+  done_exemption_at?: string | null;
   sync_flags?: string | null;
   github_last_read_at?: string | null;
   github_missing_reads?: number | null;
 };
 
-function decorateTask(task: TaskRow) {
+function decorateTask(task: TaskRow, issueState: ReturnType<typeof issueStateForStoredTask>) {
   const {
     sync_flags,
     github_last_read_at: _lastRead,
@@ -43,21 +47,26 @@ function decorateTask(task: TaskRow) {
     source_issue_number,
     source_issue_url,
     source_project_item_id,
+    source_issue_state: _sourceIssueState,
+    done_exemption,
+    done_exemption_at,
     ...rest
   } = task;
   const dispatchMetadata = parseDispatchMetadata(task.dispatch_metadata);
   const validation = validateDispatchMetadata(dispatchMetadata);
-  const githubSource = normalizeGitHubSourceIdentity({
+  const githubSource = withGitHubIssueState(normalizeGitHubSourceIdentity({
     repo_owner: source_repo_owner,
     repo_name: source_repo_name,
     issue_number: source_issue_number,
     issue_url: source_issue_url,
     project_item_id: source_project_item_id,
-  });
+  }), issueState);
 
   return {
     ...rest,
     github_source: githubSource,
+    done_exemption: done_exemption || undefined,
+    done_exemption_at: done_exemption_at || undefined,
     dispatch_metadata: dispatchMetadata,
     sync_flags: parseSyncFlags(sync_flags),
     dispatch_ready: validation.canDispatch,
@@ -131,8 +140,11 @@ export async function GET(request: NextRequest) {
 
     const tasks = queryAll<TaskRow>(sql, params);
     const dependencies = listTaskDependenciesForTasks(tasks.map((task) => task.id));
+    const eventsByTask = needsEvidenceEventsByTask(
+      tasks.filter((task) => !normalizeGitHubIssueState(task.source_issue_state)).map((task) => task.id),
+    );
     return NextResponse.json(tasks.map((task) => {
-      const decorated = decorateTask(task);
+      const decorated = decorateTask(task, issueStateForStoredTask(task, eventsByTask.get(task.id) ?? []));
       const taskDependencies = dependencies.get(task.id);
       return taskDependencies ? { ...decorated, ...taskDependencies } : decorated;
     }));
@@ -254,7 +266,9 @@ export async function POST(request: NextRequest) {
       [id]
     );
 
-    const decoratedTask = task ? decorateTask(task) : null;
+    const decoratedTask = task
+      ? decorateTask(task, issueStateForStoredTask(task, task.source_issue_state ? [] : needsEvidenceEventsByTask([id]).get(id) ?? []))
+      : null;
 
     // Broadcast task creation via SSE
     if (decoratedTask) {
