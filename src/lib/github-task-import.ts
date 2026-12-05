@@ -377,6 +377,55 @@ export function withGitHubIssueState(
   return normalized ? { ...source, state: normalized } : source;
 }
 
+export function githubIssueIdentityKey(
+  source: Pick<GitHubSourceIdentity, 'repo_owner' | 'repo_name' | 'issue_number'>,
+): string {
+  return `${source.repo_owner}/${source.repo_name}#${source.issue_number}`.toLowerCase();
+}
+
+/**
+ * State that may exempt a card into Done.
+ * A relink ignores the previous issue's column and any close event that does
+ * not name the new issue. Missing proof stays unknown.
+ */
+export function resolveLinkedIssueState(input: {
+  storedState: unknown;
+  identityChanged: boolean;
+  /** State on the new link, when this request carries one. Ignored unless the issue changed. */
+  linkState?: unknown;
+  events: ReadonlyArray<{ metadata?: string | null }>;
+  issue: Pick<GitHubSourceIdentity, 'repo_owner' | 'repo_name' | 'issue_number'>;
+}): GitHubIssueState | undefined {
+  const key = githubIssueIdentityKey(input.issue);
+  const fromEvents = (requireNamedSource: boolean): GitHubIssueState | undefined => {
+    for (const event of input.events) {
+      if (!event.metadata) continue;
+      let parsed: { issue_closed?: unknown; source?: unknown };
+      try {
+        parsed = JSON.parse(event.metadata) as { issue_closed?: unknown; source?: unknown };
+      } catch {
+        continue;
+      }
+      const named = typeof parsed.source === 'string' ? parsed.source.trim().toLowerCase() : '';
+      if (named && named !== key) continue;
+      if (requireNamedSource && named !== key) continue;
+      const state = parsed.issue_closed === true ? 'closed' : parsed.issue_closed === false ? 'open' : undefined;
+      if (state) return state;
+    }
+    return undefined;
+  };
+
+  if (input.identityChanged) {
+    const fromLink = normalizeGitHubIssueState(input.linkState);
+    if (fromLink) return fromLink;
+    return fromEvents(true);
+  }
+
+  const stored = normalizeGitHubIssueState(input.storedState);
+  if (stored) return stored;
+  return fromEvents(false);
+}
+
 function isUsableGitHubSourceSubfield(value: unknown): boolean {
   if (value == null) {
     return false;

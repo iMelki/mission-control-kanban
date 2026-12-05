@@ -7,6 +7,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { isGatedByDispatchContract } from '../src/lib/board-attention';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -20,6 +21,7 @@ type ContractModule = typeof import('../src/lib/dispatch-contract');
 type TombstoneModule = typeof import('../src/lib/field-tombstones');
 type WritebackModule = typeof import('../src/lib/github-writeback');
 type TaskRouteModule = typeof import('../src/app/api/tasks/[id]/route');
+type TaskListRouteModule = typeof import('../src/app/api/tasks/route');
 type WritebackRouteModule = typeof import('../src/app/api/tasks/[id]/github-writeback/route');
 type TaskImportModule = typeof import('../src/lib/github-task-import');
 
@@ -29,6 +31,7 @@ let contract: ContractModule;
 let tombstones: TombstoneModule;
 let writeback: WritebackModule;
 let taskRoute: TaskRouteModule;
+let taskListRoute: TaskListRouteModule;
 let writebackRoute: WritebackRouteModule;
 let taskImport: TaskImportModule;
 
@@ -65,6 +68,7 @@ test.before(async () => {
   tombstones = await import('../src/lib/field-tombstones');
   writeback = await import('../src/lib/github-writeback');
   taskRoute = await import('../src/app/api/tasks/[id]/route');
+  taskListRoute = await import('../src/app/api/tasks/route');
   writebackRoute = await import('../src/app/api/tasks/[id]/github-writeback/route');
   taskImport = await import('../src/lib/github-task-import');
 });
@@ -1686,4 +1690,120 @@ test('dry-run keeps Blocked-column drift when the GitHub issue is also closed (k
     /no first-class MCK column/,
   );
   assert.equal(exemptionRow()?.status, 'inbox');
+});
+
+const OPEN_LINK = {
+  repo_owner: 'iMelki',
+  repo_name: 'mission-control-kanban',
+  issue_number: 99,
+  issue_url: 'https://github.com/iMelki/mission-control-kanban/issues/99',
+  project_item_id: 'PVTI_open_99',
+  state: 'open' as const,
+};
+
+const UNKNOWN_LINK = {
+  repo_owner: 'iMelki',
+  repo_name: 'mission-control-kanban',
+  issue_number: 100,
+  issue_url: 'https://github.com/iMelki/mission-control-kanban/issues/100',
+  project_item_id: 'PVTI_unknown_100',
+};
+
+test('relinking a closed issue to an open issue does not exempt Done', async () => {
+  seed({ status: 'inbox', metadata: BARE_CONTRACT, issueState: 'closed' });
+  const sameRequest = await patchTask({ status: 'done', github_source: OPEN_LINK });
+  assert.equal(sameRequest.status, 409);
+  assert.equal(exemptionRow()?.status, 'inbox');
+  assert.equal(exemptionRow()?.done_exemption, null);
+
+  seed({ status: 'inbox', metadata: BARE_CONTRACT, issueState: 'closed' });
+  const relink = await patchTask({ github_source: OPEN_LINK });
+  assert.equal(relink.status, 200);
+  assert.equal(exemptionRow()?.source_issue_number, 99);
+  assert.equal(exemptionRow()?.source_issue_state, 'open');
+  assert.equal(exemptionRow()?.done_exemption, null);
+
+  const done = await patchTask({ status: 'done' });
+  assert.equal(done.status, 409);
+  assert.equal(exemptionRow()?.status, 'inbox');
+  assert.equal(exemptionRow()?.done_exemption, null);
+});
+
+test('relinking a closed issue to an unknown issue ignores the old close state and events', async () => {
+  seed({ status: 'inbox', metadata: BARE_CONTRACT, issueState: 'closed' });
+  db.run(
+    `INSERT INTO events (id, type, task_id, message, metadata, created_at)
+     VALUES (?, 'task_needs_evidence', 'task-existing', ?, ?, ?)`,
+    [
+      'evt-old-close',
+      'previous issue was closed',
+      JSON.stringify({ issue_closed: true, source: ISSUE_REF }),
+      '2026-11-19T11:00:00.000Z',
+    ],
+  );
+
+  const relink = await patchTask({ github_source: UNKNOWN_LINK });
+  assert.equal(relink.status, 200);
+  assert.equal(exemptionRow()?.source_issue_number, 100);
+  assert.equal(exemptionRow()?.source_issue_state, null);
+
+  const done = await patchTask({ status: 'done' });
+  assert.equal(done.status, 409);
+  assert.equal(exemptionRow()?.done_exemption, null);
+
+  seed({ status: 'inbox', metadata: BARE_CONTRACT, issueState: 'closed' });
+  const viaUrl = await patchTask({
+    dispatch_metadata: { source_issue_url: 'https://github.com/iMelki/mission-control-kanban/issues/101' },
+  });
+  assert.equal(viaUrl.status, 200);
+  assert.equal(exemptionRow()?.source_issue_number, 101);
+  assert.equal(exemptionRow()?.source_issue_state, null);
+  const doneAfterUrl = await patchTask({ status: 'done' });
+  assert.equal(doneAfterUrl.status, 409);
+});
+
+test('a legacy event-only closed card is closed on the list and on PATCH', async () => {
+  seed({ status: 'inbox', metadata: BARE_CONTRACT });
+  db.run(
+    `INSERT INTO events (id, type, task_id, message, metadata, created_at)
+     VALUES (?, 'task_needs_evidence', 'task-existing', ?, ?, ?)`,
+    ['evt-legacy', 'sync noted the issue is closed', JSON.stringify({ issue_closed: true, source: ISSUE_REF }), '2026-11-19T11:00:00.000Z'],
+  );
+
+  const { NextRequest } = await import('next/server');
+  const list = await taskListRoute.GET(new NextRequest('http://mck.test/api/tasks'));
+  assert.equal(list.status, 200);
+  const cards = await list.json() as Array<{ id: string; github_source?: { state?: string }; dispatch_metadata?: { rollback_plan?: string } }>;
+  const card = cards.find((item) => item.id === 'task-existing');
+  assert.equal(card?.github_source?.state, 'closed');
+  assert.equal(isGatedByDispatchContract({
+    github_source: card?.github_source as { repo_owner: string; repo_name: string; issue_number: number; issue_url: string; state?: 'open' | 'closed' },
+    dispatch_metadata: card?.dispatch_metadata,
+  }, 'done'), false);
+
+  const detail = await taskRoute.GET(new NextRequest('http://mck.test/api/tasks/task-existing'), { params: Promise.resolve({ id: 'task-existing' }) });
+  const detailBody = await detail.json() as { github_source?: { state?: string } };
+  assert.equal(detailBody.github_source?.state, 'closed');
+
+  const done = await patchTask({ status: 'done' });
+  assert.equal(done.status, 200);
+  assert.equal((await done.json() as { done_exemption?: string }).done_exemption, 'closed_on_github');
+});
+
+test('an unchanged closed issue still moves to Done and keeps its stored state', async () => {
+  seed({ status: 'inbox', metadata: BARE_CONTRACT, issueState: 'closed' });
+  const response = await patchTask({
+    status: 'done',
+    github_source: {
+      repo_owner: 'iMelki',
+      repo_name: 'mission-control-kanban',
+      issue_number: 34,
+      issue_url: ISSUE_URL,
+      project_item_id: 'PVTI_existing',
+    },
+  });
+  assert.equal(response.status, 200);
+  assert.equal((await response.json() as { done_exemption?: string }).done_exemption, 'closed_on_github');
+  assert.equal(exemptionRow()?.source_issue_state, 'closed');
+  assert.equal(exemptionRow()?.source_issue_number, 34);
 });

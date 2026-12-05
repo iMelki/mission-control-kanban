@@ -9,7 +9,8 @@ import {
   validateDispatchMetadata,
   requiresDispatchContractBeforeWorkStarts,
 } from '@/lib/dispatch-contract';
-import { deriveGitHubSourceIdentity, normalizeGitHubIssueState, normalizeGitHubSourceIdentity, withGitHubIssueState } from '@/lib/github-task-import';
+import { deriveGitHubSourceIdentity, normalizeGitHubSourceIdentity, resolveLinkedIssueState, withGitHubIssueState } from '@/lib/github-task-import';
+import { issueStateForStoredTask, linkedIssueIdentityChanged, needsEvidenceEventsByTask } from '@/lib/github-issue-state';
 import { normalizeAgentRuntimeType, normalizeDispatchEnabled, shouldAutoDispatchAgent } from '@/lib/agent-runtimes';
 import { listTaskDependencies } from '@/lib/task-dependencies';
 import { parseSyncFlags } from '@/lib/github-project-sync';
@@ -38,7 +39,7 @@ type TaskRow = Omit<Task, 'sync_flags'> & {
   github_missing_reads?: number | null;
 };
 
-function decorateTask(task: TaskRow) {
+function decorateTask(task: TaskRow, issueState: ReturnType<typeof issueStateForStoredTask>) {
   const {
     sync_flags,
     github_last_read_at: _lastRead,
@@ -49,7 +50,7 @@ function decorateTask(task: TaskRow) {
     source_issue_number,
     source_issue_url,
     source_project_item_id,
-    source_issue_state,
+    source_issue_state: _sourceIssueState,
     done_exemption,
     done_exemption_at,
     ...rest
@@ -62,7 +63,7 @@ function decorateTask(task: TaskRow) {
     issue_number: source_issue_number,
     issue_url: source_issue_url,
     project_item_id: source_project_item_id,
-  }), source_issue_state);
+  }), issueState);
 
   return {
     ...rest,
@@ -110,8 +111,11 @@ export async function GET(
       return NextResponse.json({ error: 'Task not found' }, { status: 404 });
     }
 
+    const events = task.source_issue_state
+      ? []
+      : needsEvidenceEventsByTask([id]).get(id) ?? [];
     return NextResponse.json({
-      ...decorateTask(task),
+      ...decorateTask(task, issueStateForStoredTask(task, events)),
       ...listTaskDependencies(id),
       field_tombstones: listTaskFieldTombstones(id),
     });
@@ -119,33 +123,6 @@ export async function GET(
     console.error('Failed to fetch task:', error);
     return NextResponse.json({ error: 'Failed to fetch task' }, { status: 500 });
   }
-}
-
-/**
- * Issue open/closed without a live GitHub call. Prefer the state sync stored
- * on the task. If that column is empty, use `issue_closed` from the latest
- * needs-evidence sync event, which the Project read already recorded.
- */
-function readStoredGitHubIssueState(taskId: string, stored: unknown): 'open' | 'closed' | undefined {
-  const column = normalizeGitHubIssueState(stored);
-  if (column) return column;
-
-  const event = queryOne<{ metadata: string | null }>(
-    `SELECT metadata FROM events
-     WHERE task_id = ? AND type = 'task_needs_evidence' AND metadata IS NOT NULL
-     ORDER BY created_at DESC
-     LIMIT 1`,
-    [taskId],
-  );
-  if (!event?.metadata) return undefined;
-  try {
-    const parsed = JSON.parse(event.metadata) as { issue_closed?: unknown };
-    if (parsed.issue_closed === true) return 'closed';
-    if (parsed.issue_closed === false) return 'open';
-  } catch {
-    return undefined;
-  }
-  return undefined;
 }
 
 // PATCH /api/tasks/[id] - Update a task
@@ -284,10 +261,26 @@ export async function PATCH(
 
     // Closed issues are already finished upstream. Done does not need a
     // dispatch contract; every other active status still does. State comes
-    // from the column sync stored, or from sync evidence already on the task.
-    // This does not call GitHub.
+    // from the column sync stored, or from a needs-evidence event for this
+    // same issue. A relink does not reuse the previous issue. No GitHub call.
+    const identityChanged = linkedIssueIdentityChanged(existingGitHubSource, effectiveGitHubSource);
+    const incomingLinkState = identityChanged
+      && body.github_source
+      && typeof body.github_source === 'object'
+      && Object.prototype.hasOwnProperty.call(body.github_source, 'state')
+      ? body.github_source.state
+      : undefined;
+    const issueEvents = !effectiveGitHubSource || (!identityChanged && existing.source_issue_state)
+      ? []
+      : needsEvidenceEventsByTask([id]).get(id) ?? [];
     const linkedIssueState = effectiveGitHubSource
-      ? readStoredGitHubIssueState(id, existing.source_issue_state)
+      ? resolveLinkedIssueState({
+          storedState: existing.source_issue_state,
+          identityChanged,
+          linkState: incomingLinkState,
+          events: issueEvents,
+          issue: effectiveGitHubSource,
+        })
       : undefined;
     const contractValidation = validateDispatchMetadata(effectiveDispatchMetadata);
     const movingToDone = body.status === 'done' && existing.status !== 'done';
@@ -315,6 +308,11 @@ export async function PATCH(
       values.push('closed_on_github');
       updates.push('done_exemption_at = ?');
       values.push(now);
+    }
+
+    if (identityChanged) {
+      updates.push('source_issue_state = ?');
+      values.push(linkedIssueState ?? null);
     }
 
     // Track if we need to dispatch task
@@ -413,7 +411,7 @@ export async function PATCH(
     );
 
     const decoratedTask = task
-      ? { ...decorateTask(task), field_tombstones: listTaskFieldTombstones(id) }
+      ? { ...decorateTask(task, issueStateForStoredTask(task, task.source_issue_state ? [] : needsEvidenceEventsByTask([id]).get(id) ?? [])), field_tombstones: listTaskFieldTombstones(id) }
       : null;
 
     // Broadcast task update via SSE
