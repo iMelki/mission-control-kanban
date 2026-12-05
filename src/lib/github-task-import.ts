@@ -385,14 +385,13 @@ export function githubIssueIdentityKey(
 
 /**
  * State that may exempt a card into Done.
- * A relink ignores the previous issue's column and any close event that does
- * not name the new issue. Missing proof stays unknown.
+ * Proof is the column already stored for this same issue, or a
+ * needs-evidence event that names this issue. A relink ignores the previous
+ * column. A request body is never proof. Missing proof stays unknown.
  */
 export function resolveLinkedIssueState(input: {
   storedState: unknown;
   identityChanged: boolean;
-  /** State on the new link, when this request carries one. Ignored unless the issue changed. */
-  linkState?: unknown;
   events: ReadonlyArray<{ metadata?: string | null }>;
   issue: Pick<GitHubSourceIdentity, 'repo_owner' | 'repo_name' | 'issue_number'>;
 }): GitHubIssueState | undefined {
@@ -415,11 +414,7 @@ export function resolveLinkedIssueState(input: {
     return undefined;
   };
 
-  if (input.identityChanged) {
-    const fromLink = normalizeGitHubIssueState(input.linkState);
-    if (fromLink) return fromLink;
-    return fromEvents(true);
-  }
+  if (input.identityChanged) return fromEvents(true);
 
   const stored = normalizeGitHubIssueState(input.storedState);
   if (stored) return stored;

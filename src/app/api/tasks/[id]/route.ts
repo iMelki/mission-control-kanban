@@ -260,16 +260,11 @@ export async function PATCH(
       : parseDispatchMetadata(existing.dispatch_metadata);
 
     // Closed issues are already finished upstream. Done does not need a
-    // dispatch contract; every other active status still does. State comes
-    // from the column sync stored, or from a needs-evidence event for this
-    // same issue. A relink does not reuse the previous issue. No GitHub call.
+    // dispatch contract; every other active status still does. Proof is the
+    // column stored for this same issue, or a needs-evidence event that names
+    // it. A request body cannot supply that proof. A relink does not reuse
+    // the previous issue. No GitHub call.
     const identityChanged = linkedIssueIdentityChanged(existingGitHubSource, effectiveGitHubSource);
-    const incomingLinkState = identityChanged
-      && body.github_source
-      && typeof body.github_source === 'object'
-      && Object.prototype.hasOwnProperty.call(body.github_source, 'state')
-      ? body.github_source.state
-      : undefined;
     const issueEvents = !effectiveGitHubSource || (!identityChanged && existing.source_issue_state)
       ? []
       : needsEvidenceEventsByTask([id]).get(id) ?? [];
@@ -277,7 +272,6 @@ export async function PATCH(
       ? resolveLinkedIssueState({
           storedState: existing.source_issue_state,
           identityChanged,
-          linkState: incomingLinkState,
           events: issueEvents,
           issue: effectiveGitHubSource,
         })

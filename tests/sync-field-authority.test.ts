@@ -1720,7 +1720,7 @@ test('relinking a closed issue to an open issue does not exempt Done', async () 
   const relink = await patchTask({ github_source: OPEN_LINK });
   assert.equal(relink.status, 200);
   assert.equal(exemptionRow()?.source_issue_number, 99);
-  assert.equal(exemptionRow()?.source_issue_state, 'open');
+  assert.equal(exemptionRow()?.source_issue_state, null);
   assert.equal(exemptionRow()?.done_exemption, null);
 
   const done = await patchTask({ status: 'done' });
@@ -1806,4 +1806,46 @@ test('an unchanged closed issue still moves to Done and keeps its stored state',
   assert.equal((await response.json() as { done_exemption?: string }).done_exemption, 'closed_on_github');
   assert.equal(exemptionRow()?.source_issue_state, 'closed');
   assert.equal(exemptionRow()?.source_issue_number, 34);
+});
+
+const CLOSED_LINK_100 = {
+  repo_owner: 'iMelki',
+  repo_name: 'mission-control-kanban',
+  issue_number: 100,
+  issue_url: 'https://github.com/iMelki/mission-control-kanban/issues/100',
+  project_item_id: 'PVTI_probe_100',
+  state: 'closed' as const,
+};
+
+test('a client-supplied closed state cannot relink issue 34 to issue 100 and move it to Done', async () => {
+  seed({ status: 'inbox', metadata: BARE_CONTRACT, issueState: null });
+  const response = await patchTask({ status: 'done', github_source: CLOSED_LINK_100 });
+  assert.equal(response.status, 409);
+  const row = exemptionRow();
+  assert.equal(row?.status, 'inbox');
+  assert.equal(row?.done_exemption, null);
+  assert.notEqual(row?.source_issue_state, 'closed');
+  assert.ok(!(row?.source_issue_number === 100 && row?.source_issue_state === 'closed'));
+});
+
+test('a client-supplied closed state does not override an open or unknown issue', async () => {
+  for (const issueState of ['open', null] as const) {
+    seed({ status: 'inbox', metadata: BARE_CONTRACT, issueState });
+    const response = await patchTask({
+      status: 'done',
+      github_source: {
+        repo_owner: 'iMelki',
+        repo_name: 'mission-control-kanban',
+        issue_number: 34,
+        issue_url: ISSUE_URL,
+        project_item_id: 'PVTI_existing',
+        state: 'closed',
+      },
+    });
+    assert.equal(response.status, 409, `stored state ${String(issueState)}`);
+    assert.equal(exemptionRow()?.status, 'inbox');
+    assert.equal(exemptionRow()?.done_exemption, null);
+    assert.equal(exemptionRow()?.source_issue_state, issueState);
+    assert.equal(exemptionRow()?.source_issue_number, 34);
+  }
 });
