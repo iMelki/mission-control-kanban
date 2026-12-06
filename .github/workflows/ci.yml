@@ -126,3 +126,16 @@ jobs:
       - run: npm ci --ignore-scripts
       - name: Run env-example-port tests
         run: npm run test:env-example-port -- --test-reporter=spec
+
+  playwright-deps-supervisor:
+    name: Playwright deps supervisor
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.13"
+      - name: Run Playwright deps supervisor unit and Linux integration tests
+        run: python3 -m unittest discover -s tests -p "test_*.py" -v
