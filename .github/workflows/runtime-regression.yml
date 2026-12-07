@@ -75,7 +75,7 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-playwright-
       - name: Install Playwright system dependencies
-        timeout-minutes: 8
+        timeout-minutes: 11
         run: python3 scripts/ci/install-playwright-deps.py
       - name: Install Playwright Chromium
         timeout-minutes: 8
@@ -130,7 +130,7 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-playwright-
       - name: Install Playwright system dependencies
-        timeout-minutes: 8
+        timeout-minutes: 11
         run: python3 scripts/ci/install-playwright-deps.py
       - name: Install Playwright Chromium
         timeout-minutes: 8

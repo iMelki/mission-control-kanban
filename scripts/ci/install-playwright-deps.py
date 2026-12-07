@@ -101,14 +101,27 @@ def build_protected_pids(
 def _seed_closure_sets(
     proc_map: dict[int, ProcessInfo],
     root_pid: int,
+    protected: set[int],
     protected_sids: set[int],
     protected_pgids: set[int],
+    seed_pids: set[int] | None,
     seed_sids: set[int] | None,
     seed_pgids: set[int] | None,
 ) -> tuple[set[int], set[int], set[int]]:
     target_pids: set[int] = set()
     target_sids = {s for s in (seed_sids or set()) if s > 1 and s not in protected_sids}
     target_pgids = {g for g in (seed_pgids or set()) if g > 1 and g not in protected_pgids}
+
+    for pid in seed_pids or set():
+        if pid <= 1 or pid in protected:
+            continue
+        if pid in proc_map:
+            target_pids.add(pid)
+        else:
+            if pid not in protected_sids:
+                target_sids.add(pid)
+            if pid not in protected_pgids:
+                target_pgids.add(pid)
 
     if root_pid in proc_map:
         root_proc = proc_map[root_pid]
@@ -131,6 +144,7 @@ def compute_descendant_closure(
     self_pid: int,
     self_pgid: int,
     self_sid: int,
+    seed_pids: set[int] | None = None,
     seed_sids: set[int] | None = None,
     seed_pgids: set[int] | None = None,
 ) -> tuple[set[int], set[int], set[int]]:
@@ -148,7 +162,14 @@ def compute_descendant_closure(
         return set(), set(), set()
 
     target_pids, target_sids, target_pgids = _seed_closure_sets(
-        proc_map, root_pid, protected_sids, protected_pgids, seed_sids, seed_pgids
+        proc_map,
+        root_pid,
+        protected,
+        protected_sids,
+        protected_pgids,
+        seed_pids,
+        seed_sids,
+        seed_pgids,
     )
 
     changed = True
@@ -217,21 +238,28 @@ def _rescan_survivors(
     proc: object,
     root_pid: int,
     self_ids: tuple[int, int, int],
+    known_pids: set[int],
     known_sids: set[int],
     known_pgids: set[int],
     snapshot_fn: Callable[[], list[ProcessInfo]],
-) -> tuple[set[int], set[int], set[int]]:
+) -> tuple[set[int], set[int], set[int], set[int]]:
     reaped = hasattr(proc, "poll") and proc.poll() is not None
     survivors, new_sids, new_pgids = compute_descendant_closure(
         snapshot_fn(),
         root_pid,
         *self_ids,
+        seed_pids=known_pids,
         seed_sids=known_sids,
         seed_pgids=known_pgids,
     )
     if reaped:
         survivors.discard(root_pid)
-    return survivors, known_sids | new_sids, known_pgids | new_pgids
+    return (
+        survivors,
+        known_pids | survivors,
+        known_sids | new_sids,
+        known_pgids | new_pgids,
+    )
 
 
 def _poll_grace_period(
@@ -239,6 +267,7 @@ def _poll_grace_period(
     root_pid: int,
     self_ids: tuple[int, int, int],
     initial_targets: set[int],
+    known_pids: set[int],
     known_sids: set[int],
     known_pgids: set[int],
     *,
@@ -248,16 +277,16 @@ def _poll_grace_period(
     signal_fn: Callable[[int, int], None],
     monotonic_fn: Callable[[], float],
     sleep_fn: Callable[[float], None],
-) -> tuple[set[int], set[int], set[int]]:
+) -> tuple[set[int], set[int], set[int], set[int]]:
     sigtermed = set(initial_targets)
     deadline = monotonic_fn() + max(0.0, kill_after)
     survivors = set(initial_targets)
     while survivors:
-        survivors, known_sids, known_pgids = _rescan_survivors(
-            proc, root_pid, self_ids, known_sids, known_pgids, snapshot_fn
+        survivors, known_pids, known_sids, known_pgids = _rescan_survivors(
+            proc, root_pid, self_ids, known_pids, known_sids, known_pgids, snapshot_fn
         )
         if not survivors:
-            return set(), known_sids, known_pgids
+            return set(), known_pids, known_sids, known_pgids
         for pid in sorted(survivors - sigtermed, reverse=True):
             signal_fn(pid, SIGTERM_SIGNAL)
             sigtermed.add(pid)
@@ -265,7 +294,72 @@ def _poll_grace_period(
         if remaining <= 0:
             break
         sleep_fn(min(poll_interval, remaining))
-    return survivors, known_sids, known_pgids
+    return survivors, known_pids, known_sids, known_pgids
+
+
+def _finalize_sigkill(
+    proc: object,
+    root_pid: int,
+    self_ids: tuple[int, int, int],
+    survivors: set[int],
+    known_pids: set[int],
+    known_sids: set[int],
+    known_pgids: set[int],
+    *,
+    poll_interval: float,
+    snapshot_fn: Callable[[], list[ProcessInfo]],
+    signal_fn: Callable[[int, int], None],
+    monotonic_fn: Callable[[], float],
+    sleep_fn: Callable[[float], None],
+) -> set[int]:
+    print(
+        f"[install-playwright-deps] grace period elapsed; sending SIGKILL to {sorted(survivors)}",
+        file=sys.stderr,
+    )
+    sigkilled: set[int] = set()
+    for pid in sorted(survivors, reverse=True):
+        signal_fn(pid, SIGKILL_SIGNAL)
+        sigkilled.add(pid)
+
+    if hasattr(proc, "wait"):
+        try:
+            proc.wait(timeout=2)
+        except (subprocess.TimeoutExpired, OSError):
+            pass
+
+    final_survivors, known_pids, known_sids, known_pgids = _rescan_survivors(
+        proc, root_pid, self_ids, known_pids, known_sids, known_pgids, snapshot_fn
+    )
+    kill_deadline = monotonic_fn() + 2.0
+    sigkill_rounds = 0
+    while final_survivors:
+        newly_discovered = final_survivors - sigkilled
+        if newly_discovered and sigkill_rounds < 16:
+            sigkill_rounds += 1
+            print(
+                f"[install-playwright-deps] newly discovered survivor(s) after SIGKILL; "
+                f"sending SIGKILL to {sorted(newly_discovered)}",
+                file=sys.stderr,
+            )
+            for pid in sorted(newly_discovered, reverse=True):
+                signal_fn(pid, SIGKILL_SIGNAL)
+                sigkilled.add(pid)
+            final_survivors, known_pids, known_sids, known_pgids = _rescan_survivors(
+                proc, root_pid, self_ids, known_pids, known_sids, known_pgids, snapshot_fn
+            )
+            continue
+
+        now = monotonic_fn()
+        remaining = kill_deadline - now
+        if remaining <= 0:
+            break
+        sleep_fn(min(poll_interval, remaining))
+        if monotonic_fn() <= now:
+            break
+        final_survivors, known_pids, known_sids, known_pgids = _rescan_survivors(
+            proc, root_pid, self_ids, known_pids, known_sids, known_pgids, snapshot_fn
+        )
+    return final_survivors
 
 
 def terminate_process_tree(
@@ -285,19 +379,23 @@ def terminate_process_tree(
     targets, known_sids, known_pgids = compute_descendant_closure(
         snapshot_fn(), root_pid, *resolved_self_ids
     )
+    if not targets:
+        return set()
+    known_pids = set(targets)
     print(
-        f"[install-playwright-deps] timeout cleanup: targeting {len(targets)} pid(s) "
+        f"[install-playwright-deps] cleanup: targeting {len(targets)} pid(s) "
         f"{sorted(targets)} (sessions={sorted(known_sids)}, groups={sorted(known_pgids)})",
         file=sys.stderr,
     )
     for pid in sorted(targets, reverse=True):
         signal_fn(pid, SIGTERM_SIGNAL)
 
-    survivors, known_sids, known_pgids = _poll_grace_period(
+    survivors, known_pids, known_sids, known_pgids = _poll_grace_period(
         proc,
         root_pid,
         resolved_self_ids,
         targets,
+        known_pids,
         known_sids,
         known_pgids,
         kill_after=kill_after,
@@ -310,23 +408,20 @@ def terminate_process_tree(
     if not survivors:
         return set()
 
-    print(
-        f"[install-playwright-deps] grace period elapsed; sending SIGKILL to {sorted(survivors)}",
-        file=sys.stderr,
+    return _finalize_sigkill(
+        proc,
+        root_pid,
+        resolved_self_ids,
+        survivors,
+        known_pids,
+        known_sids,
+        known_pgids,
+        poll_interval=poll_interval,
+        snapshot_fn=snapshot_fn,
+        signal_fn=signal_fn,
+        monotonic_fn=monotonic_fn,
+        sleep_fn=sleep_fn,
     )
-    for pid in sorted(survivors, reverse=True):
-        signal_fn(pid, SIGKILL_SIGNAL)
-
-    if hasattr(proc, "wait"):
-        try:
-            proc.wait(timeout=2)
-        except (subprocess.TimeoutExpired, OSError):
-            pass
-
-    final_survivors, _, _ = _rescan_survivors(
-        proc, root_pid, resolved_self_ids, known_sids, known_pgids, snapshot_fn
-    )
-    return final_survivors
 
 
 def _check_lock_via_sudo(
@@ -427,14 +522,14 @@ def _run_single_attempt(
     poll_interval: float,
     popen_fn: Callable[..., subprocess.Popen[bytes]],
     teardown_fn: Callable[..., set[int]],
-) -> bool:
+) -> tuple[bool, set[int]]:
     print(
         f"[install-playwright-deps] attempt {attempt}/{attempts}: {' '.join(command)}",
         file=sys.stderr,
     )
     proc = popen_fn(list(command), start_new_session=True)
     try:
-        return proc.wait(timeout=attempt_timeout) == 0
+        returncode = proc.wait(timeout=attempt_timeout)
     except subprocess.TimeoutExpired:
         print(
             f"[install-playwright-deps] attempt {attempt} timed out after {attempt_timeout}s",
@@ -446,13 +541,23 @@ def _run_single_attempt(
             kill_after=kill_after,
             poll_interval=poll_interval,
         )
-        if survivors:
-            print(
-                f"[install-playwright-deps] warning: survivor pids after SIGKILL: "
-                f"{sorted(survivors)}",
-                file=sys.stderr,
-            )
-        return False
+        return False, survivors
+
+    if returncode == 0:
+        return True, set()
+
+    reason = f"exited on signal {-returncode}" if returncode < 0 else f"exited with code {returncode}"
+    print(
+        f"[install-playwright-deps] attempt {attempt} {reason}; sweeping descendants",
+        file=sys.stderr,
+    )
+    survivors = teardown_fn(
+        proc,
+        proc.pid,
+        kill_after=kill_after,
+        poll_interval=poll_interval,
+    )
+    return False, survivors
 
 
 def run_with_retries(
@@ -481,7 +586,7 @@ def run_with_retries(
             return 1
 
     for attempt in range(1, attempts + 1):
-        succeeded = _run_single_attempt(
+        succeeded, survivors = _run_single_attempt(
             command,
             attempt,
             attempts,
@@ -493,6 +598,13 @@ def run_with_retries(
         )
         if succeeded:
             return 0
+        if survivors:
+            print(
+                f"[install-playwright-deps] fail-closed (after attempt {attempt}): "
+                f"live survivor pid(s) remain after SIGKILL: {sorted(survivors)}",
+                file=sys.stderr,
+            )
+            return 1
 
         if lock_paths:
             ok, blocked = lock_wait_fn(lock_paths, lock_wait=lock_wait, poll_interval=poll_interval)

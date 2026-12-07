@@ -22,7 +22,12 @@ except ImportError:  # pragma: no cover - non-POSIX hosts
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCRIPT_PATH = REPO_ROOT / "scripts" / "ci" / "install-playwright-deps.py"
-HAS_POSIX_SETSID_FCNTL = os.name == "posix" and hasattr(os, "setsid") and fcntl is not None
+HAS_LINUX_SETSID_FCNTL = (
+    sys.platform.startswith("linux")
+    and os.name == "posix"
+    and hasattr(os, "setsid")
+    and fcntl is not None
+)
 
 
 def _load_module():
@@ -380,6 +385,197 @@ class TeardownAndLockTests(unittest.TestCase):
         self.assertFalse(state["lock_held"])
         self.assertTrue(state["sibling_alive"])
 
+    def test_teardown_retains_discovered_pid_when_child_moves_session_and_root_exits(self) -> None:
+        snapshots = [
+            # Initial snapshot: child 201 is in S1 under root 200
+            [
+                ProcessInfo(pid=100, ppid=50, pgid=100, sid=50),
+                ProcessInfo(pid=200, ppid=100, pgid=200, sid=200),
+                ProcessInfo(pid=201, ppid=200, pgid=200, sid=200),
+            ],
+            # Rescan 1: root 200 exited, 201 moved to sid=201, pgid=201, ppid=1
+            [
+                ProcessInfo(pid=100, ppid=50, pgid=100, sid=50),
+                ProcessInfo(pid=201, ppid=1, pgid=201, sid=201),
+            ],
+            # Rescan 2: 201 spawned 208 in its new session 201 and remains alive past grace deadline
+            [
+                ProcessInfo(pid=100, ppid=50, pgid=100, sid=50),
+                ProcessInfo(pid=201, ppid=1, pgid=201, sid=201),
+                ProcessInfo(pid=208, ppid=201, pgid=201, sid=201),
+            ],
+            # Final post-SIGKILL scan: all cleared
+            [ProcessInfo(pid=100, ppid=50, pgid=100, sid=50)],
+        ]
+        idx = [0]
+        signals_sent: list[tuple[int, int]] = []
+
+        def fake_snapshot():
+            snap = snapshots[min(idx[0], len(snapshots) - 1)]
+            idx[0] += 1
+            return snap
+
+        class FakeProc:
+            pid = 200
+
+            def poll(self) -> int:
+                return 0
+
+            def wait(self, timeout: float | None = None) -> int:
+                return 0
+
+        clock = [0.0]
+        survivors = MOD.terminate_process_tree(
+            FakeProc(),
+            200,
+            kill_after=0.2,
+            poll_interval=0.2,
+            snapshot_fn=fake_snapshot,
+            signal_fn=lambda pid, sig: signals_sent.append((pid, sig)),
+            monotonic_fn=lambda: clock[0],
+            sleep_fn=lambda dt: clock.__setitem__(0, clock[0] + dt),
+            self_ids=(100, 100, 50),
+        )
+        self.assertEqual(survivors, set())
+        self.assertIn((201, SIGKILL_SIGNAL), signals_sent)
+        self.assertIn((208, SIGKILL_SIGNAL), signals_sent)
+
+    def test_teardown_kills_newly_discovered_survivors_during_final_rescan(self) -> None:
+        snapshots = [
+            [
+                ProcessInfo(pid=100, ppid=50, pgid=100, sid=50),
+                ProcessInfo(pid=200, ppid=100, pgid=200, sid=200),
+                ProcessInfo(pid=201, ppid=200, pgid=200, sid=200),
+            ],
+            [
+                ProcessInfo(pid=100, ppid=50, pgid=100, sid=50),
+                ProcessInfo(pid=201, ppid=1, pgid=201, sid=201),
+            ],
+            [
+                ProcessInfo(pid=100, ppid=50, pgid=100, sid=50),
+                ProcessInfo(pid=201, ppid=1, pgid=201, sid=201),
+            ],
+            # First post-SIGKILL rescan finds newly spawned child 209
+            [
+                ProcessInfo(pid=100, ppid=50, pgid=100, sid=50),
+                ProcessInfo(pid=209, ppid=1, pgid=201, sid=201),
+            ],
+            # Follow-up scan after killing 209 confirms zero survivors
+            [ProcessInfo(pid=100, ppid=50, pgid=100, sid=50)],
+        ]
+        idx = [0]
+        signals_sent: list[tuple[int, int]] = []
+
+        def fake_snapshot():
+            snap = snapshots[min(idx[0], len(snapshots) - 1)]
+            idx[0] += 1
+            return snap
+
+        class FakeProc:
+            pid = 200
+
+            def poll(self) -> int:
+                return 0
+
+            def wait(self, timeout: float | None = None) -> int:
+                return 0
+
+        clock = [0.0]
+        survivors = MOD.terminate_process_tree(
+            FakeProc(),
+            200,
+            kill_after=0.2,
+            poll_interval=0.2,
+            snapshot_fn=fake_snapshot,
+            signal_fn=lambda pid, sig: signals_sent.append((pid, sig)),
+            monotonic_fn=lambda: clock[0],
+            sleep_fn=lambda dt: clock.__setitem__(0, clock[0] + dt),
+            self_ids=(100, 100, 50),
+        )
+        self.assertEqual(survivors, set())
+        self.assertIn((201, SIGKILL_SIGNAL), signals_sent)
+        self.assertIn((209, SIGKILL_SIGNAL), signals_sent)
+
+    def test_negative_returncode_invokes_teardown_before_lock_check_and_retry(self) -> None:
+        events: list[str] = []
+        attempts = [0]
+
+        class FakeProc:
+            def __init__(self, attempt: int) -> None:
+                self.attempt = attempt
+                self.pid = 200 + attempt
+
+            def wait(self, timeout: float | None = None) -> int:
+                return -SIGTERM_SIGNAL if self.attempt == 1 else 0
+
+        def fake_popen(cmd, start_new_session: bool = False):
+            attempts[0] += 1
+            events.append(f"popen:{attempts[0]}")
+            return FakeProc(attempts[0])
+
+        def fake_teardown(proc, root_pid: int, **kwargs) -> set[int]:
+            events.append(f"teardown:{root_pid}")
+            return set()
+
+        def fake_lock_wait(paths, **kwargs):
+            events.append("lock_wait")
+            return True, []
+
+        rc = MOD.run_with_retries(
+            ["npx", "playwright", "install-deps", "chromium"],
+            attempts=2,
+            attempt_timeout=1.0,
+            retry_backoff=0.0,
+            lock_paths=["/tmp/sim-dpkg.lock"],
+            popen_fn=fake_popen,
+            teardown_fn=fake_teardown,
+            lock_wait_fn=fake_lock_wait,
+        )
+        self.assertEqual(rc, 0)
+        self.assertEqual(
+            events,
+            ["lock_wait", "popen:1", "teardown:201", "lock_wait", "popen:2"],
+        )
+
+    def test_persistent_survivors_fail_closed_without_retry(self) -> None:
+        attempts = [0]
+        lock_checks = [0]
+        sleeps: list[float] = []
+
+        class FakeProc:
+            pid = 200
+
+            def wait(self, timeout: float | None = None) -> int:
+                raise subprocess.TimeoutExpired("npx", timeout or 0)
+
+        def fake_popen(cmd, start_new_session: bool = False):
+            attempts[0] += 1
+            return FakeProc()
+
+        def fake_lock_wait(paths, **kwargs):
+            lock_checks[0] += 1
+            return True, []
+
+        err = io.StringIO()
+        with redirect_stderr(err):
+            rc = MOD.run_with_retries(
+                ["npx", "playwright", "install-deps", "chromium"],
+                attempts=3,
+                attempt_timeout=1.0,
+                retry_backoff=5.0,
+                lock_paths=["/tmp/sim-dpkg.lock"],
+                popen_fn=fake_popen,
+                teardown_fn=lambda proc, root_pid, **kw: {202},
+                lock_wait_fn=fake_lock_wait,
+                sleep_fn=lambda dt: sleeps.append(dt),
+            )
+        self.assertEqual(rc, 1)
+        self.assertEqual(attempts[0], 1)
+        self.assertEqual(lock_checks[0], 1)
+        self.assertEqual(sleeps, [])
+        self.assertIn("fail-closed", err.getvalue())
+        self.assertIn("202", err.getvalue())
+
     def test_check_lock_via_sudo_handles_free_and_fail_closed(self) -> None:
         free_res = MOD._check_lock_via_sudo(
             "/var/lib/dpkg/lock",
@@ -463,7 +659,10 @@ def _is_posix_lock_free(lock_path: Path) -> bool:
     return probe.returncode == 0
 
 
-@unittest.skipUnless(HAS_POSIX_SETSID_FCNTL, "POSIX setsid/fcntl live integration test")
+@unittest.skipUnless(
+    HAS_LINUX_SETSID_FCNTL,
+    "Linux setsid/fcntl live integration test (ps sid column required)",
+)
 class PosixIntegrationTests(unittest.TestCase):
     def test_negative_proof_and_supervisor_release_with_sibling_preserved(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
