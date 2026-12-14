@@ -101,7 +101,7 @@ export function TaskCard({ task, onClick, isDragging, isOverlay, inkKey, isSavin
       data-saving={isSaving ? 'true' : undefined}
       aria-busy={isSaving || undefined}
       className={cn(
-        'group relative w-full min-w-0 overflow-hidden rounded-md bg-mc-bg-tertiary pl-[var(--mc-rail-width)] text-left ring-1 ring-inset ring-mc-border/70 hover:ring-mc-text-secondary/50',
+        'group relative w-full min-w-0 overflow-hidden rounded-md bg-mc-bg-tertiary pl-[var(--mc-rail-width)] text-left ring-1 ring-inset ring-mc-text-secondary/65 hover:ring-mc-text-secondary',
         isDragging && 'opacity-40',
         isOverlay && 'mc-note-lifted overflow-visible ring-mc-accent/70',
       )}

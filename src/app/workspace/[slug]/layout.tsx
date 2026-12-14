@@ -3,8 +3,9 @@ import { queryOne } from '@/lib/db';
 
 /**
  * The workspace page is a client component, so its document title comes from
- * this segment. A missing workspace or an unreadable database falls back to the
- * slug instead of claiming "not found": the page itself decides that (#189).
+ * this segment. A missing workspace returns "Workspace not found", while an
+ * unreadable database falls back to the slug so the page itself can report
+ * the error (#189).
  */
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;

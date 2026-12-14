@@ -170,7 +170,9 @@ function RuntimeFailureRateCards({ points }: { points: RuntimeFailureRateTrendPo
   );
 }
 
-export function RuntimeOpsSettings() {
+export function RuntimeOpsSettings({ userType }: { userType?: string } = {}) {
+  const signedInUser = userType ?? process.env.NEXT_PUBLIC_MCK_SIGNED_IN_USER ?? 'Milky';
+  const isAdmin = signedInUser.trim().toLowerCase() === 'milky';
   const [retentionResult, setRetentionResult] = useState<Record<string, unknown> | null>(null);
   const [callbackResult, setCallbackResult] = useState<Record<string, unknown> | null>(null);
   const [callbacks, setCallbacks] = useState<CallbackDeliveryRow[]>([]);
@@ -273,9 +275,11 @@ export function RuntimeOpsSettings() {
             Admin surface for dispatch retention, webhook callback replay detection, runtime health, and safe agent webhook templates. Secrets are represented as env-var names only.
           </p>
         </div>
-        <button type="button" disabled={loading} onClick={() => void loadRuntimeOps()} className="inline-flex items-center gap-2 rounded border border-mc-border px-3 py-2 text-sm hover:bg-mc-bg-tertiary disabled:opacity-50">
-          <RefreshCw className="size-4" /> Refresh runtime ops
-        </button>
+        {isAdmin && (
+          <button type="button" disabled={loading} onClick={() => void loadRuntimeOps()} className="inline-flex items-center gap-2 rounded border border-mc-border px-3 py-2 text-sm hover:bg-mc-bg-tertiary disabled:opacity-50">
+            <RefreshCw className="size-4" /> Refresh runtime ops
+          </button>
+        )}
       </div>
 
       <div className="grid gap-3 md:grid-cols-5">
@@ -329,10 +333,14 @@ export function RuntimeOpsSettings() {
           <p className="mb-4 text-sm text-mc-text-secondary">
             Server policy defaults: success/manual 30 days, failed/timeout 90 days, batch size 500 unless overridden by env.
           </p>
-          <div className="flex flex-wrap gap-2">
-            <button type="button" disabled={loading} onClick={() => void runRetention(true)} className="rounded border border-mc-border px-3 py-2 text-sm hover:bg-mc-bg-tertiary disabled:opacity-50">Dry-run cleanup</button>
-            <button type="button" disabled={loading} onClick={() => void runRetention(false)} className="inline-flex items-center gap-2 rounded border border-mc-danger/40 bg-mc-danger/10 px-3 py-2 text-sm text-mc-text hover:bg-mc-danger/20 disabled:opacity-50"><Trash2 className="size-4" /> Apply cleanup</button>
-          </div>
+          {isAdmin ? (
+            <div className="flex flex-wrap gap-2">
+              <button type="button" disabled={loading} onClick={() => void runRetention(true)} className="rounded border border-mc-border px-3 py-2 text-sm hover:bg-mc-bg-tertiary disabled:opacity-50">Dry-run cleanup</button>
+              <button type="button" disabled={loading} onClick={() => void runRetention(false)} className="inline-flex items-center gap-2 rounded border border-mc-danger/40 bg-mc-danger/10 px-3 py-2 text-sm text-mc-text hover:bg-mc-danger/20 disabled:opacity-50"><Trash2 className="size-4" /> Apply cleanup</button>
+            </div>
+          ) : (
+            <p className="text-xs text-mc-text-secondary">Admin-only actions are restricted to Milky.</p>
+          )}
           {retentionResult && <pre className="mt-4 max-h-48 overflow-auto rounded border border-mc-border bg-mc-bg-secondary p-3 text-xs text-mc-text-secondary">{JSON.stringify(retentionResult, null, 2)}</pre>}
         </div>
 

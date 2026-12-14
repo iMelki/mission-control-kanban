@@ -27,6 +27,7 @@ const STATUS_LABELS: Record<TaskStatus, string> = {
   in_progress: 'In Progress',
   testing: 'Testing',
   review: 'Review',
+  parked: 'Parked / Blocked',
   done: 'Done',
 };
 
