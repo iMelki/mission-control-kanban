@@ -304,13 +304,20 @@ OPENCLAW_GATEWAY_TOKEN=your-secret-token
 
 ### Opening MCK from your other devices (Tailscale Serve)
 
-Start MCK with `npm run dev:n8n` so it listens on `127.0.0.1:3021` only; Serve
-is then the only way in from other devices. Never put Serve in front of plain
-`npm run dev`, which also listens on every interface, where tailnet peers could
-reach the port directly and skip the login check. To open it from a phone or laptop on
-your tailnet, publish it with `tailscale serve --bg --https=3021 http://127.0.0.1:3021`
-(tailnet only, never Funnel) and set `MCK_TAILNET_HOSTS` and
-`MCK_TAILNET_LOGINS`. See [docs/TAILNET_ACCESS.md](docs/TAILNET_ACCESS.md).
+MCK has no sign-in of its own, so do these steps in this order. Serve is
+then the only way in from other devices, and only for the logins you list.
+
+1. Set both `MCK_TAILNET_HOSTS` and `MCK_TAILNET_LOGINS` in `.env.local`.
+   Leaving either unset keeps the tailnet checks off.
+2. Restart MCK with `npm run dev:n8n`, so it listens on `127.0.0.1:3021` only and
+   picks up the new settings. Never put Serve in front of plain `npm run dev`,
+   which listens on every interface, where tailnet peers could reach the port
+   directly and skip the login check.
+3. Only then publish it to your tailnet (never Funnel):
+   `tailscale serve --bg --https=3021 http://127.0.0.1:3021`.
+   To take it down again: `tailscale serve --https=3021 off`.
+
+See [docs/TAILNET_ACCESS.md](docs/TAILNET_ACCESS.md).
 
 ---
 
@@ -392,8 +399,9 @@ lsof -i :3021
 # Kill it (replace PID with the actual number)
 kill -9 PID
 
-# Or use a different port
-PORT=3021 npm run dev
+# Or run on another port, still bound to this machine only
+# (keep Serve pointed at the port MCK is really on)
+npx next dev --webpack --hostname 127.0.0.1 -p 3022
 ```
 
 ---
