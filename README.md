@@ -298,6 +298,13 @@ OPENCLAW_GATEWAY_URL=wss://your-machine-name.tailnet-name.ts.net
 OPENCLAW_GATEWAY_TOKEN=your-secret-token
 ```
 
+### Opening MCK from your other devices (Tailscale Serve)
+
+MCK keeps listening on `127.0.0.1:3021`. To open it from a phone or laptop on
+your tailnet, publish it with `tailscale serve --bg --https=3021 http://127.0.0.1:3021`
+(tailnet only, never Funnel) and set `MCK_TAILNET_HOSTS` and
+`MCK_TAILNET_LOGINS`. See [docs/TAILNET_ACCESS.md](docs/TAILNET_ACCESS.md).
+
 ---
 
 ## 🗄️ Database
