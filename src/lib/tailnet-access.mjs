@@ -7,7 +7,7 @@
 // any copy the client sent). This module decides, for each request, whether
 // such a proxied request may reach the app:
 //
-// - MCK_TAILNET_HOSTS unset or empty: nothing changes, every request passes
+// - MCK_TAILNET_HOSTS unset or blank: nothing changes, every request passes
 //   exactly as before this module existed.
 // - MCK_TAILNET_HOSTS set: the listed hostnames are added to Next's
 //   allowedDevOrigins (next.config.mjs). A request that came through Serve
@@ -17,7 +17,8 @@
 //   tailnet peer can send `Host: localhost:3021`; the forwarding headers, not
 //   the Host, tell such a request apart from a local one. Plain local requests
 //   (no Serve headers) are not affected.
-// - Any malformed entry in either setting disables tailnet access: requests
+// - Any malformed entry in either setting, or a non-blank value with no
+//   entries at all (only commas), disables tailnet access: requests
 //   that look like they came through Tailscale are refused, plain local
 //   requests still pass.
 //
@@ -72,7 +73,12 @@ function parseList(raw, name, valid, normalize) {
     const value = normalize(entry);
     if (!values.includes(value)) values.push(value);
   }
-  return values.length ? { state: 'ok', values } : { state: 'unset' };
+  if (!values.length) {
+    // Set but nothing in it (only commas and spaces): malformed, not unset, so
+    // a deployment that had the setting keeps refusing tailnet requests.
+    return { state: 'invalid', error: `${name} has no entries; tailnet access is disabled.` };
+  }
+  return { state: 'ok', values };
 }
 
 /**

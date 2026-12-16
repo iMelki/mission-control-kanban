@@ -24,6 +24,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `X-Frame-Options: DENY` on listed names. Unset, nothing changes, so never
   turn on Serve without both settings; a malformed entry turns tailnet access
   off; plain local requests are unaffected. See [docs/TAILNET_ACCESS.md](docs/TAILNET_ACCESS.md).
+  A non-blank `MCK_TAILNET_HOSTS` or `MCK_TAILNET_LOGINS` with no entries
+  (only commas) counts as malformed and also turns tailnet access off, and the
+  README quick start now starts MCK on loopback with `npm run dev:n8n`.
 
 - **Design-token drift check (2026-10-18)** - `npm run design:drift` runs
   Dembrandt 0.39.2 (pinned, through `npx`) against `/`, `/workspace/default`

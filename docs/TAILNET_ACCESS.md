@@ -49,7 +49,8 @@ Nothing changes until you set `MCK_TAILNET_HOSTS`. Once it is set:
   proxy in between) behave exactly as before.
 
 A malformed entry in either setting (a port, a scheme, a wildcard, a name that
-does not end in `.ts.net`, a login without `@`) turns tailnet access off:
+does not end in `.ts.net`, a login without `@`), or a value that is not blank
+but has no entries (only commas), turns tailnet access off:
 tailnet requests are refused with a message naming the bad entry, and local
 use is unaffected.
 

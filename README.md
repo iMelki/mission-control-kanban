@@ -159,18 +159,22 @@ OpenClaw will ask you to configure your AI provider (like Anthropic). Follow the
 Back in the Mission Control directory:
 
 ```bash
-npm run dev
+npm run dev:n8n
 ```
+
+This keeps MCK on `127.0.0.1:3021` (loopback only). MCK has no sign-in of its
+own, so don't use plain `npm run dev` here: it listens on every network
+interface.
 
 You should see:
 ```
 ▲ Next.js 15.x.x
-- Local: http://localhost:3021
+- Local: http://127.0.0.1:3021
 ```
 
 ### Step 6: Open in Browser
 
-Go to: **http://localhost:3021**
+Go to: **http://127.0.0.1:3021**
 
 🎉 You should see the Mission Control dashboard!
 
@@ -300,7 +304,10 @@ OPENCLAW_GATEWAY_TOKEN=your-secret-token
 
 ### Opening MCK from your other devices (Tailscale Serve)
 
-MCK keeps listening on `127.0.0.1:3021`. To open it from a phone or laptop on
+Start MCK with `npm run dev:n8n` so it listens on `127.0.0.1:3021` only; Serve
+is then the only way in from other devices. Never put Serve in front of plain
+`npm run dev`, which also listens on every interface, where tailnet peers could
+reach the port directly and skip the login check. To open it from a phone or laptop on
 your tailnet, publish it with `tailscale serve --bg --https=3021 http://127.0.0.1:3021`
 (tailnet only, never Funnel) and set `MCK_TAILNET_HOSTS` and
 `MCK_TAILNET_LOGINS`. See [docs/TAILNET_ACCESS.md](docs/TAILNET_ACCESS.md).

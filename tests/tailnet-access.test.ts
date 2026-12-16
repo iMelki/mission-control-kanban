@@ -31,7 +31,20 @@ test('parseTailnetHosts accepts exact ts.net hostnames and lower-cases them', ()
   });
   assert.deepEqual(parseTailnetHosts(undefined), { state: 'unset' });
   assert.deepEqual(parseTailnetHosts('  '), { state: 'unset' });
-  assert.deepEqual(parseTailnetHosts(' , '), { state: 'unset' });
+});
+
+test('a non-blank setting with only separators is malformed, not unset', () => {
+  for (const raw of [',', ' , ', ',,', ' ,, , ']) {
+    assert.equal(parseTailnetHosts(raw).state, 'invalid', JSON.stringify(raw));
+    assert.equal(parseTailnetLogins(raw).state, 'invalid', JSON.stringify(raw));
+  }
+  assert.deepEqual(tailnetDevOrigins({ MCK_TAILNET_HOSTS: ' , ' }), []);
+  const config = readTailnetAccessConfig({ MCK_TAILNET_HOSTS: ' , ', MCK_TAILNET_LOGINS: LOGIN });
+  assert.equal(evaluateTailnetRequest(req('GET', viaServe('localhost:3021', { 'tailscale-user-login': LOGIN })), config).allowed, false);
+  assert.equal(evaluateTailnetRequest(req('GET', { host: HOST, 'tailscale-user-login': LOGIN }), config).allowed, false);
+  assert.deepEqual(evaluateTailnetRequest(req('GET', { host: 'localhost:3021' }), config), { allowed: true });
+  const loginsOnlyCommas = readTailnetAccessConfig({ MCK_TAILNET_HOSTS: HOST, MCK_TAILNET_LOGINS: ',' });
+  assert.equal(evaluateTailnetRequest(req('GET', { host: HOST, 'tailscale-user-login': LOGIN }), loginsOnlyCommas).allowed, false);
 });
 
 test('parseTailnetHosts: one malformed entry disables the whole setting', () => {
