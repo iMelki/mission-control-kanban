@@ -382,7 +382,6 @@ export function buildDemoState(now: number = Date.now()): DemoState {
     in_progress: ['Task created', 'Assigned and queued', 'Work started'],
     testing: ['Task created', 'Work started', 'Implementation finished, moved to testing'],
     review: ['Task created', 'Work started', 'Checks passed, ready for review'],
-    parked: ['Task created', 'Parked / blocked'],
     done: ['Task created', 'Work started', 'Reviewed and approved', 'Marked done'],
   };
   for (const item of tasks) {

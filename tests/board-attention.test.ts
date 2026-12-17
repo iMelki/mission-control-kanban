@@ -313,7 +313,6 @@ const LANES: Record<TaskStatus, string> = {
   in_progress: 'In progress',
   testing: 'Testing',
   review: 'Review',
-  parked: 'Parked / Blocked',
   done: 'Done',
 };
 

@@ -72,7 +72,6 @@ const COLUMNS: BoardLaneColumn[] = [
   { id: 'in_progress', label: 'In progress' },
   { id: 'testing', label: 'Testing' },
   { id: 'review', label: 'Review' },
-  { id: 'parked', label: 'Parked / Blocked' },
   { id: 'done', label: 'Done' },
 ];
 
@@ -666,24 +665,18 @@ export function MissionQueue({ workspaceId }: MissionQueueProps) {
           aria-label="Mission queue board"
           className="h-[75dvh] shrink-0 lg:h-auto lg:shrink lg:flex-1 lg:min-h-0 flex gap-3 overflow-x-auto overflow-y-hidden p-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-mc-accent"
         >
-          {needsYouOnly && visibleTasks.length === 0 ? (
-            <p role="status" className="w-full py-12 text-center text-sm text-mc-text-secondary">
-              Nothing needs you.
-            </p>
-          ) : (
-            COLUMNS.map((column) => (
-              <BoardLane
-                key={column.id}
-                column={column}
-                tasks={getTasksByStatus(column.id)}
-                activeTaskId={activeTask?.id ?? null}
-                isDropTarget={activeTask !== null && overStatus === column.id && activeTask.status !== column.id}
-                inkTask={inkTask}
-                savingTaskIds={savingTaskIds}
-                onCardClick={(task) => dispatchUi({ type: 'edit_task', task })}
-              />
-            ))
-          )}
+          {COLUMNS.map((column) => (
+            <BoardLane
+              key={column.id}
+              column={column}
+              tasks={getTasksByStatus(column.id)}
+              activeTaskId={activeTask?.id ?? null}
+              isDropTarget={activeTask !== null && overStatus === column.id && activeTask.status !== column.id}
+              inkTask={inkTask}
+              savingTaskIds={savingTaskIds}
+              onCardClick={(task) => dispatchUi({ type: 'edit_task', task })}
+            />
+          ))}
         </div>
 
         <DragOverlay dropAnimation={dropAnimation}>

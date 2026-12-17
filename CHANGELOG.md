@@ -55,6 +55,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **44px touch targets on Import GitHub and New Task (2026-12-17)** - the two
+  board header buttons now carry `min-h-11 min-w-11`, matching the Needs you
+  chip, runtime filter chips and drag handle from #194, so their hit area is
+  at least 44px at 375px. Their focus-visible rings are unchanged
+  ([#231](https://github.com/iMelki/mission-control-kanban/issues/231)).
+
 - **Closed GitHub issues can move to Done without a dispatch contract (2026-12-05)** -
   `PATCH /api/tasks/{id}` with `{"status":"done"}` no longer returns 409 when
   the linked issue is already closed. The task records

@@ -255,7 +255,6 @@ function taskStatusAfterLifecycle(task: Task, callbackStatus: string) {
     in_progress: 1,
     testing: 2,
     review: 3,
-    parked: 3,
     done: 4,
   };
   return rank[task.status] >= rank[target] ? task.status : target;

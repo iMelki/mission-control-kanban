@@ -1,6 +1,6 @@
 /**
  * Installs the demo network layer. Loaded only by the demo build, through
- * `src/demo/instrumentation-client.ts`, before the app hydrates.
+ * `src/instrumentation-client.demo.ts`, before the app hydrates.
  *
  * - Same-origin `/api/*` and `/metrics` calls are answered in the browser by
  *   `handleDemoRequest` (fixtures plus in-memory writes).
