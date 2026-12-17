@@ -548,7 +548,7 @@ export function MissionQueue({ workspaceId }: MissionQueueProps) {
           <button
             type="button"
             onClick={() => dispatchUi({ type: 'open_github_import_modal' })}
-            className="flex items-center gap-2 rounded border border-mc-text-secondary/60 px-3 py-1.5 text-sm font-medium text-mc-text hover:bg-mc-bg-tertiary active:scale-[0.98] transition-transform duration-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-mc-accent focus-visible:ring-offset-2 focus-visible:ring-offset-mc-bg"
+            className="flex min-h-11 min-w-11 items-center gap-2 rounded border border-mc-text-secondary/60 px-3 py-1.5 text-sm font-medium text-mc-text hover:bg-mc-bg-tertiary active:scale-[0.98] transition-transform duration-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-mc-accent focus-visible:ring-offset-2 focus-visible:ring-offset-mc-bg"
           >
             <Github className="size-4" />
             Import GitHub
@@ -556,7 +556,7 @@ export function MissionQueue({ workspaceId }: MissionQueueProps) {
           <button
             type="button"
             onClick={() => dispatchUi({ type: 'open_create_modal' })}
-            className="flex items-center gap-2 rounded bg-mc-accent px-3 py-1.5 text-sm font-semibold text-mc-accent-ink hover:bg-mc-accent/90 active:scale-[0.98] transition-transform duration-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-mc-accent focus-visible:ring-offset-2 focus-visible:ring-offset-mc-bg"
+            className="flex min-h-11 min-w-11 items-center gap-2 rounded bg-mc-accent px-3 py-1.5 text-sm font-semibold text-mc-accent-ink hover:bg-mc-accent/90 active:scale-[0.98] transition-transform duration-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-mc-accent focus-visible:ring-offset-2 focus-visible:ring-offset-mc-bg"
           >
             <Plus className="size-4" />
             New Task
