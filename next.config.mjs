@@ -1,6 +1,8 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { tailnetDevOrigins } from './src/lib/tailnet-access.mjs';
+
 // Pin the standalone tracing root to this checkout. Next walks up every
 // ancestor lockfile and picks the outermost, so a linked worktree nested
 // under tools/mission-control-kanban/tmp/<name> would otherwise trace from
@@ -11,7 +13,9 @@ const worktreeRoot = path.dirname(fileURLToPath(import.meta.url));
 const nextConfig = {
   output: 'standalone',
   outputFileTracingRoot: worktreeRoot,
-  allowedDevOrigins: ['127.0.0.1'],
+  // MCK_TAILNET_HOSTS (docs/TAILNET_ACCESS.md) adds the tailnet names that
+  // Tailscale Serve proxies to this app; unset, the list is unchanged.
+  allowedDevOrigins: ['127.0.0.1', ...tailnetDevOrigins(process.env)],
   serverExternalPackages: ['better-sqlite3'],
   webpack: (config) => {
     config.resolve.extensionAlias = {

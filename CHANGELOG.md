@@ -11,6 +11,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Tailnet access through Tailscale Serve (2026-12-16)** - MCK stays on
+  `127.0.0.1:3021` (start it with `npm run dev:n8n`; plain `npm run dev`
+  listens on every interface);
+  `tailscale serve --bg --https=3021 http://127.0.0.1:3021` publishes it to
+  the tailnet. `MCK_TAILNET_HOSTS` (exact `*.ts.net` names) adds those names
+  to Next's `allowedDevOrigins`, and the new `src/proxy.ts` lets a request
+  that came through Serve in only on a listed name and with a
+  `Tailscale-User-Login` listed in `MCK_TAILNET_LOGINS` (a spoofed
+  `Host: localhost` through Serve is refused), refuses cross-site requests,
+  framing and Funnel traffic there, and sends `frame-ancestors 'none'` /
+  `X-Frame-Options: DENY` on listed names. Unset, nothing changes, so never
+  turn on Serve without both settings; a malformed entry turns tailnet access
+  off; plain local requests are unaffected. See [docs/TAILNET_ACCESS.md](docs/TAILNET_ACCESS.md).
+  A non-blank `MCK_TAILNET_HOSTS` or `MCK_TAILNET_LOGINS` with no entries
+  (only commas) counts as malformed and also turns tailnet access off, and the
+  README quick start now starts MCK on loopback with `npm run dev:n8n`.
+
 - **Design-token drift check (2026-10-18)** - `npm run design:drift` runs
   Dembrandt 0.39.2 (pinned, through `npx`) against `/`, `/workspace/default`
   and `/settings`. It compares the rendered design tokens with the baseline in
