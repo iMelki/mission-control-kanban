@@ -55,6 +55,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Dispatch retention accepts only same-origin JSON (2026-12-17)** -
+  `POST /api/dispatch-attempts/retention` now refuses a browser request from
+  another site with 403. When `Sec-Fetch-Site` is sent it decides alone
+  (`same-origin` and `none` pass; `cross-site`, `same-site` and anything
+  else are refused), so a reverse proxy that rewrites `Host` does not break
+  same-origin use. Without it, an `Origin` header must parse (`null` is
+  refused) and match the request's scheme and host, taken from the first
+  `X-Forwarded-Proto` / `X-Forwarded-Host` value when present, else from the
+  request URL and `Host`, ignoring case and default ports. A browser request
+  (one that sends `Origin` or `Sec-Fetch-Site`) with a non-empty body must
+  use `Content-Type: application/json` or gets 415; an empty body with no
+  Content-Type is still a dry run. Callers that send neither `Origin` nor
+  `Sec-Fetch-Site` (curl, scripts, agents) are unaffected: no Content-Type
+  is required, and `dry_run` still defaults to true. The checks live in
+  `src/lib/same-origin-guard.ts` for reuse by other mutating routes;
+  `npm run test:same-origin-guard` covers them and runs in CI.
+
 - **44px touch targets on Import GitHub and New Task (2026-12-17)** - the two
   board header buttons now carry `min-h-11 min-w-11`, matching the Needs you
   chip, runtime filter chips and drag handle from #194, so their hit area is

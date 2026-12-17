@@ -111,6 +111,8 @@ jobs:
       # suite (file download/preview/reveal routes) runs here explicitly.
       - name: Run file path containment tests
         run: npm run test:file-path-containment -- --test-reporter=spec
+      - name: Run same-origin guard tests
+        run: npm run test:same-origin-guard -- --test-reporter=spec
 
   env-example-port:
     name: Env example port
