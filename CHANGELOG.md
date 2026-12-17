@@ -57,13 +57,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Dispatch retention accepts only same-origin JSON (2026-12-17)** -
   `POST /api/dispatch-attempts/retention` now refuses a browser request from
-  another site with 403 (`Sec-Fetch-Site` of `cross-site` or `same-site`, or
-  an `Origin` whose host differs from `Host`) and any body that is not
-  `application/json` with 415, before the body is read. Callers that send
-  neither header (curl, scripts, agents) are unaffected, and `dry_run` still
-  defaults to true. The checks live in `src/lib/same-origin-guard.ts` for
-  reuse by other mutating routes; `npm run test:same-origin-guard` covers
-  them and runs in CI.
+  another site with 403. When `Sec-Fetch-Site` is sent it decides alone
+  (`same-origin` and `none` pass; `cross-site`, `same-site` and anything
+  else are refused), so a reverse proxy that rewrites `Host` does not break
+  same-origin use. Without it, an `Origin` header must parse (`null` is
+  refused) and match the request's scheme and host, taken from the first
+  `X-Forwarded-Proto` / `X-Forwarded-Host` value when present, else from the
+  request URL and `Host`, ignoring case and default ports. A browser request
+  (one that sends `Origin` or `Sec-Fetch-Site`) with a non-empty body must
+  use `Content-Type: application/json` or gets 415; an empty body with no
+  Content-Type is still a dry run. Callers that send neither `Origin` nor
+  `Sec-Fetch-Site` (curl, scripts, agents) are unaffected: no Content-Type
+  is required, and `dry_run` still defaults to true. The checks live in
+  `src/lib/same-origin-guard.ts` for reuse by other mutating routes;
+  `npm run test:same-origin-guard` covers them and runs in CI.
 
 - **Closed GitHub issues can move to Done without a dispatch contract (2026-12-05)** -
   `PATCH /api/tasks/{id}` with `{"status":"done"}` no longer returns 409 when
