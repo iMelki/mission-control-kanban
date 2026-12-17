@@ -55,6 +55,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Dispatch retention accepts only same-origin JSON (2026-12-17)** -
+  `POST /api/dispatch-attempts/retention` now refuses a browser request from
+  another site with 403 (`Sec-Fetch-Site` of `cross-site` or `same-site`, or
+  an `Origin` whose host differs from `Host`) and any body that is not
+  `application/json` with 415, before the body is read. Callers that send
+  neither header (curl, scripts, agents) are unaffected, and `dry_run` still
+  defaults to true. The checks live in `src/lib/same-origin-guard.ts` for
+  reuse by other mutating routes; `npm run test:same-origin-guard` covers
+  them and runs in CI.
+
 - **Closed GitHub issues can move to Done without a dispatch contract (2026-12-05)** -
   `PATCH /api/tasks/{id}` with `{"status":"done"}` no longer returns 409 when
   the linked issue is already closed. The task records
