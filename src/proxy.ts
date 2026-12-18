@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 
+import { rejectCrossSiteApiMutation } from '@/lib/same-origin-guard';
 import {
   TAILNET_FRAME_HEADERS,
   evaluateTailnetRequest,
@@ -12,12 +13,18 @@ import {
 // matcher), so pages, /api and /_next assets reached through a tailnet name
 // are all held to the same rule. Responses on a listed tailnet name also
 // forbid framing; local responses keep their headers as before.
+//
+// Same-origin guard (src/lib/same-origin-guard.ts). Every POST, PUT, PATCH
+// and DELETE under /api, local or tailnet, is refused with 403 when a browser
+// sends it from another site. Requests without Origin or Sec-Fetch-Site
+// (curl, scripts, agents, incoming webhooks) pass, and GET/HEAD/OPTIONS are
+// not checked. Content-Type is left to each route.
 export function proxy(request: NextRequest) {
   const decision = evaluateTailnetRequest(request, readTailnetAccessConfig(process.env));
   if (!decision.allowed) {
     return NextResponse.json({ error: 'Forbidden', message: decision.reason }, { status: decision.status });
   }
-  const response = NextResponse.next();
+  const response = rejectCrossSiteApiMutation(request) ?? NextResponse.next();
   if (decision.tailnet) {
     for (const [name, value] of Object.entries(TAILNET_FRAME_HEADERS)) response.headers.set(name, value);
   }
