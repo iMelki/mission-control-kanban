@@ -141,15 +141,20 @@ function removeDotSegments(pathname: string): string {
   return out.join('/');
 }
 
+function startsWithApi(path: string): boolean {
+  return path === '/api' || path.startsWith('/api/');
+}
+
 // True for /api and anything below it. ASCII escapes are decoded, backslashes
-// are read as slashes, repeated slashes are collapsed, dot segments are
-// resolved and case is ignored, so an unusual spelling of the same path is
-// still covered; matching a few extra paths is harmless because same-origin
-// and non-browser requests pass anyway.
+// are read as slashes, repeated slashes are collapsed and case is ignored, so
+// an unusual spelling of the same path is still covered. The path is checked
+// both before and after dot segments are resolved: the router splits only on
+// literal slashes, so an encoded `..%5c..` inside an /api segment must not be
+// allowed to resolve /api away. Matching a few extra paths is harmless because
+// same-origin and non-browser requests pass anyway.
 export function isApiPath(pathname: string): boolean {
   const collapsed = decodeAsciiEscapes(pathname).replace(/[\\/]+/g, '/').toLowerCase();
-  const normalised = removeDotSegments(collapsed);
-  return normalised === '/api' || normalised.startsWith('/api/');
+  return startsWithApi(collapsed) || startsWithApi(removeDotSegments(collapsed));
 }
 
 export function isMutatingApiRequest(request: { method: string; url: string }): boolean {

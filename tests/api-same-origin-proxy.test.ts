@@ -130,6 +130,11 @@ test('isApiPath covers unusual spellings of /api', () => {
     '/%61pi/tasks/%ZZ',
     '/api/tasks/%E0%A4%A',
     '/x/%2e%2e/api/tasks',
+    // Encoded dot segments inside an /api path must not resolve /api away.
+    '/api/tasks/..%5c../activities',
+    '/api/tasks/..%5c..',
+    '/api/tasks/%2e%2e%2f%2e%2e',
+    '/api/x/..%2f..%2f..',
   ]) {
     assert.equal(isApiPath(pathname), true, pathname);
   }
@@ -142,6 +147,17 @@ test('a cross-site POST with a malformed escape in an encoded /api path is refus
   for (const pathname of ['/%61pi/tasks/%ZZ', '/api/tasks/%ZZ', '/%41PI/tasks/%E0%A4%A']) {
     await assertRefused(proxy(request('POST', pathname, { 'sec-fetch-site': 'cross-site' })), `${pathname} sec-fetch-site`);
     await assertRefused(proxy(request('POST', pathname, { origin: 'https://example.com' })), `${pathname} origin`);
+  }
+});
+
+test('a cross-site request with encoded dot segments inside an /api path is refused', async () => {
+  for (const [method, pathname] of [
+    ['POST', '/api/tasks/..%5c../activities'],
+    ['DELETE', '/api/tasks/..%5c..'],
+    ['POST', '/api/tasks/%2e%2e%2f%2e%2e'],
+  ]) {
+    await assertRefused(proxy(request(method, pathname, { 'sec-fetch-site': 'cross-site' })), `${method} ${pathname} sec-fetch-site`);
+    await assertRefused(proxy(request(method, pathname, { origin: 'https://example.com' })), `${method} ${pathname} origin`);
   }
 });
 
