@@ -117,18 +117,38 @@ export function rejectCrossSiteRequest(request: RequestLike): NextResponse | nul
   return null;
 }
 
-// True for /api and anything below it. The path is percent-decoded, repeated
-// slashes are collapsed and case is ignored, so an unusual spelling of the
-// same path is still covered; matching a few extra paths is harmless because
-// same-origin and non-browser requests pass anyway.
-export function isApiPath(pathname: string): boolean {
-  let decoded = pathname;
-  try {
-    decoded = decodeURIComponent(pathname);
-  } catch {
-    // Keep the raw path when it holds a malformed escape.
+// Decodes every %XX escape for an ASCII character (%00-%7F) and leaves all
+// other text as it is. It never throws, so a malformed escape elsewhere in
+// the path (`/%61pi/tasks/%ZZ`) cannot stop the rest from being decoded.
+// Only ASCII matters here: `api`, `/` and `\` are ASCII, and a UTF-8
+// multi-byte escape can never decode to an ASCII character.
+function decodeAsciiEscapes(pathname: string): string {
+  return pathname.replace(/%([0-7][0-9a-f])/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)));
+}
+
+// Resolves `.` and `..` segments, so a decoded `/x/%2e%2e/api` is read as
+// `/api`.
+function removeDotSegments(pathname: string): string {
+  const out: string[] = [];
+  for (const segment of pathname.split('/')) {
+    if (segment === '.') continue;
+    if (segment === '..') {
+      if (out.length > 1) out.pop();
+      continue;
+    }
+    out.push(segment);
   }
-  const normalised = decoded.replace(/[\\/]+/g, '/').toLowerCase();
+  return out.join('/');
+}
+
+// True for /api and anything below it. ASCII escapes are decoded, backslashes
+// are read as slashes, repeated slashes are collapsed, dot segments are
+// resolved and case is ignored, so an unusual spelling of the same path is
+// still covered; matching a few extra paths is harmless because same-origin
+// and non-browser requests pass anyway.
+export function isApiPath(pathname: string): boolean {
+  const collapsed = decodeAsciiEscapes(pathname).replace(/[\\/]+/g, '/').toLowerCase();
+  const normalised = removeDotSegments(collapsed);
   return normalised === '/api' || normalised.startsWith('/api/');
 }
 

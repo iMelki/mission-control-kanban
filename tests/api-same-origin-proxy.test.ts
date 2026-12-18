@@ -117,11 +117,31 @@ test('a cross-site request to a webhook path is still refused', async () => {
 });
 
 test('isApiPath covers unusual spellings of /api', () => {
-  for (const pathname of ['/api', '/api/', '/api/tasks', '/API/tasks', '//api/tasks', '/%61pi/tasks', '/api%2Ftasks']) {
+  for (const pathname of [
+    '/api',
+    '/api/',
+    '/api/tasks',
+    '/API/tasks',
+    '//api/tasks',
+    '/%61pi/tasks',
+    '/api%2Ftasks',
+    '/%5Capi/tasks',
+    // A malformed escape anywhere must not hide the /api prefix.
+    '/%61pi/tasks/%ZZ',
+    '/api/tasks/%E0%A4%A',
+    '/x/%2e%2e/api/tasks',
+  ]) {
     assert.equal(isApiPath(pathname), true, pathname);
   }
   for (const pathname of ['/', '/apiary', '/app/api', '/metrics', '/%E0%A4%A']) {
     assert.equal(isApiPath(pathname), false, pathname);
+  }
+});
+
+test('a cross-site POST with a malformed escape in an encoded /api path is refused', async () => {
+  for (const pathname of ['/%61pi/tasks/%ZZ', '/api/tasks/%ZZ', '/%41PI/tasks/%E0%A4%A']) {
+    await assertRefused(proxy(request('POST', pathname, { 'sec-fetch-site': 'cross-site' })), `${pathname} sec-fetch-site`);
+    await assertRefused(proxy(request('POST', pathname, { origin: 'https://example.com' })), `${pathname} origin`);
   }
 });
 
@@ -132,6 +152,64 @@ test('isMutatingApiRequest only matches POST, PUT, PATCH and DELETE', () => {
     assert.equal(isMutatingApiRequest({ method, url: `${BASE}/api/x` }), false, method);
   }
   assert.equal(isMutatingApiRequest({ method: 'POST', url: 'not a url' }), false);
+});
+
+// True when a route module's source may export a POST, PUT, PATCH or DELETE
+// handler. It errs towards true: a false match only makes the test below
+// fail until someone looks, while a miss would leave a handler unguarded.
+const MUTATING_HANDLER_NAMES = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+function exportsMutatingHandler(source: string): boolean {
+  // export function POST / export async function* POST / export const|let|var|class POST
+  if (/\bexport\s+(?:async\s+)?(?:function\b\s*\*?|const\b|let\b|var\b|class\b)\s*(?:POST|PUT|PATCH|DELETE)\b/.test(source)) {
+    return true;
+  }
+  // export const { GET, POST } = handlers (destructuring; any method name in the pattern counts)
+  for (const match of source.matchAll(/\bexport\s+(?:const|let|var)\s*([{[][^=]*)=/g)) {
+    if (/\b(?:POST|PUT|PATCH|DELETE)\b/.test(match[1] ?? '')) return true;
+  }
+  // export { POST }, export { GET, POST }, export { handler as POST }, export { POST } from './x'
+  for (const match of source.matchAll(/\bexport\s+(?:type\s+)?\{([^}]*)\}/g)) {
+    for (const specifier of (match[1] ?? '').split(',')) {
+      const parts = specifier.trim().split(/\s+as\s+/);
+      const exported = (parts[parts.length - 1] ?? '').trim().replace(/^['"]|['"]$/g, '');
+      if (MUTATING_HANDLER_NAMES.has(exported)) return true;
+    }
+  }
+  // export * from './x' hides its names, and CommonJS exports.POST = ...
+  if (/\bexport\s*\*\s*from\b/.test(source)) return true;
+  if (/\bexports\.(?:POST|PUT|PATCH|DELETE)\b/.test(source)) return true;
+  return false;
+}
+
+test('exportsMutatingHandler catches every way to export a mutating handler', () => {
+  const caught = [
+    'export async function POST(request: Request) {}',
+    'export function PUT() {}',
+    'export function* PATCH() {}',
+    'export const DELETE = handler;',
+    'export let POST = handler;',
+    'export var POST = handler;',
+    "export { POST } from './x';",
+    'export { GET, POST };',
+    'export {GET,POST}',
+    'export { handler as POST };',
+    "export {\n  handler as DELETE,\n} from './handlers';",
+    "export { 'POST' } from './x';",
+    'export const { GET, POST } = handlers;',
+    "export * from './handlers';",
+    'exports.POST = handler;',
+  ];
+  for (const source of caught) assert.equal(exportsMutatingHandler(source), true, source);
+  const ignored = [
+    'export async function GET() {}',
+    'export const dynamic = "force-dynamic";',
+    'export { GET, HEAD };',
+    'export { POST as default };',
+    "import { POST } from './x';",
+    'export const POSTED = 1;',
+    'export function POSTer() {}',
+  ];
+  for (const source of ignored) assert.equal(exportsMutatingHandler(source), false, source);
 });
 
 test('every mutating route handler lives under src/app/api', () => {
@@ -146,7 +224,7 @@ test('every mutating route handler lives under src/app/api', () => {
         if (full !== path.join(root, 'api')) walk(full);
       } else if (/^route\.[cm]?[jt]sx?$/.test(entry.name)) {
         const source = fs.readFileSync(full, 'utf8');
-        if (/export\s+(async\s+)?(function|const)\s+(POST|PUT|PATCH|DELETE)\b|as\s+(POST|PUT|PATCH|DELETE)\b/.test(source)) {
+        if (exportsMutatingHandler(source)) {
           outside.push(path.relative(process.cwd(), full));
         }
       }
