@@ -55,6 +55,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Same-origin check on every mutating API route (2026-12-18)** -
+  `src/proxy.ts` now runs `rejectCrossSiteRequest` from
+  `src/lib/same-origin-guard.ts` on every `POST`, `PUT`, `PATCH` and `DELETE`
+  under `/api`, so a browser request sent from another site gets 403 before
+  it reaches any route, local or tailnet. The rules are the ones the
+  retention route already used: `Sec-Fetch-Site` decides alone when present,
+  otherwise `Origin` must match the request's scheme and host, and requests
+  with neither header (curl, scripts, agents, incoming webhooks such as
+  `/api/webhooks/agent-completion` and `/api/n8n/mck-sync-status`) pass
+  unchanged. `GET`, `HEAD`, `OPTIONS` and paths outside `/api` are not
+  checked. Content-Type rules stay per route, so file uploads and webhook
+  bodies are unaffected. `npm run test:same-origin-guard` now also runs
+  `tests/api-same-origin-proxy.test.ts`, which also fails if a mutating route
+  handler is added outside `src/app/api`.
+
 - **Dispatch retention accepts only same-origin JSON (2026-12-17)** -
   `POST /api/dispatch-attempts/retention` now refuses a browser request from
   another site with 403. When `Sec-Fetch-Site` is sent it decides alone

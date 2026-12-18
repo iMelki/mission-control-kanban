@@ -17,6 +17,13 @@ import { NextResponse } from 'next/server';
 //   - A request with neither header (curl, scripts, agents, server-to-server
 //     callers) passes.
 //
+// rejectCrossSiteApiMutation: applies rejectCrossSiteRequest to every
+// POST/PUT/PATCH/DELETE under /api. src/proxy.ts calls it for every request,
+// so each mutating API route is covered without its own call. GET, HEAD and
+// OPTIONS, and paths outside /api, are left alone. It checks only where a
+// request came from: Content-Type stays a per-route choice (see
+// readGuardedJsonBody), so uploads and webhooks keep their own body rules.
+//
 // readGuardedJsonBody: reads the body once and parses it as a JSON object,
 // falling back to {} when it is empty or does not parse.
 //   - Non-browser requests (no Sec-Fetch-Site, no Origin) are not checked for
@@ -35,6 +42,7 @@ export type GuardedJsonBody =
   | { ok: false; response: NextResponse };
 
 const ALLOWED_FETCH_SITES = new Set(['same-origin', 'none']);
+const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 function forbidden(message: string) {
   return NextResponse.json({ error: 'Forbidden', message }, { status: 403 });
@@ -107,6 +115,37 @@ export function rejectCrossSiteRequest(request: RequestLike): NextResponse | nul
   }
 
   return null;
+}
+
+// True for /api and anything below it. The path is percent-decoded, repeated
+// slashes are collapsed and case is ignored, so an unusual spelling of the
+// same path is still covered; matching a few extra paths is harmless because
+// same-origin and non-browser requests pass anyway.
+export function isApiPath(pathname: string): boolean {
+  let decoded = pathname;
+  try {
+    decoded = decodeURIComponent(pathname);
+  } catch {
+    // Keep the raw path when it holds a malformed escape.
+  }
+  const normalised = decoded.replace(/[\\/]+/g, '/').toLowerCase();
+  return normalised === '/api' || normalised.startsWith('/api/');
+}
+
+export function isMutatingApiRequest(request: { method: string; url: string }): boolean {
+  if (!MUTATING_METHODS.has(request.method.toUpperCase())) return false;
+  let pathname: string;
+  try {
+    pathname = new URL(request.url).pathname;
+  } catch {
+    return false;
+  }
+  return isApiPath(pathname);
+}
+
+export function rejectCrossSiteApiMutation(request: RequestLike & { method: string }): NextResponse | null {
+  if (!isMutatingApiRequest(request)) return null;
+  return rejectCrossSiteRequest(request);
 }
 
 function isJsonContentType(contentType: string): boolean {
