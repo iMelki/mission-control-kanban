@@ -3,6 +3,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { queryOne, run, transaction } from '@/lib/db';
 import { broadcast } from '@/lib/events';
 import { getMissionControlUrl } from '@/lib/config';
+import { apiTokenHeaders } from '@/lib/api-token-auth';
 import {
   parseDispatchMetadata,
   serializeDispatchMetadata,
@@ -460,7 +461,7 @@ export async function PATCH(
           const missionControlUrl = getMissionControlUrl();
           fetch(`${missionControlUrl}/api/tasks/${id}/dispatch`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', ...apiTokenHeaders() },
             body: JSON.stringify({ task: decoratedTask }),
           }).catch(err => {
             console.error('Auto-dispatch failed:', err);
