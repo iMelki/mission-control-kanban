@@ -13,8 +13,10 @@ env:
 
 jobs:
   pre-commit:
+    # Fork PRs never run on the self-hosted runners.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     name: pre-commit
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, mission-control-kanban]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -43,8 +45,10 @@ jobs:
         run: pre-commit run --show-diff-on-failure --color=always --all-files
 
   paperclip-bridge:
+    # Fork PRs never run on the self-hosted runners.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     name: Paperclip bridge
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, mission-control-kanban]
     defaults:
       run:
         working-directory: integrations/paperclip-bridge
@@ -64,8 +68,10 @@ jobs:
       - run: npm run build
 
   board-attention:
+    # Fork PRs never run on the self-hosted runners.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     name: Board attention
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, mission-control-kanban]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -79,8 +85,10 @@ jobs:
         run: npm run test:board-attention -- --test-reporter=spec
 
   openclaw-protocol:
+    # Fork PRs never run on the self-hosted runners.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     name: OpenClaw protocol
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, mission-control-kanban]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -94,8 +102,10 @@ jobs:
         run: npm run test:openclaw-protocol -- --test-reporter=spec
 
   github-sync:
+    # Fork PRs never run on the self-hosted runners.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     name: GitHub sync
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, mission-control-kanban]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -115,8 +125,10 @@ jobs:
         run: npm run test:same-origin-guard -- --test-reporter=spec
 
   env-example-port:
+    # Fork PRs never run on the self-hosted runners.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     name: Env example port
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, mission-control-kanban]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
