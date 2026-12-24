@@ -140,7 +140,7 @@ export async function GET(request: NextRequest) {
 
     console.error('Error downloading file:', error);
     return NextResponse.json(
-      { error: 'Failed to download file', details: String(error) },
+      { error: 'Failed to download file' },
       { status: 500 }
     );
   }

@@ -17,7 +17,7 @@ export async function GET(_request: Request, { params }: RouteParams) {
   } catch (error) {
     console.error('Failed to fetch dispatch attempts:', error);
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : 'Failed to fetch dispatch attempts' },
+      { error: 'Internal server error' },
       { status: 500 }
     );
   }
@@ -52,7 +52,7 @@ export async function POST(request: Request, { params }: RouteParams) {
     }
 
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : 'Failed to dispatch task' },
+      { error: 'Internal server error' },
       { status: 500 }
     );
   }
