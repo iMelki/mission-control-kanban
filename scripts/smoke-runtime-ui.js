@@ -1,4 +1,9 @@
 const { chromium } = require('playwright');
+// Plain Node does not read Next env files, so a MC_API_TOKEN kept only in
+// .env.local would be missing from process.env and the smoke would get 401.
+// Load them once here, before apiTokenHeaders/sessionCookieFor read process.env.
+// Explicit process.env values still win, and readApiToken(env) overrides are unchanged.
+require('@next/env').loadEnvConfig(process.cwd());
 const fs = require('node:fs');
 const path = require('node:path');
 const { assertStatusBar } = require('./smoke-status-bar');

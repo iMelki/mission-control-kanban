@@ -19,9 +19,7 @@ on:
 
 jobs:
   turbopack-inventory:
-    # Fork PRs never run on the self-hosted runners.
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, linux, mission-control-kanban]
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     continue-on-error: true
     steps:
@@ -56,10 +54,8 @@ jobs:
           retention-days: 14
 
   runtime-regression:
-    # Fork PRs never run on the self-hosted runners.
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    # Self-hosted only (owner rule). The runner needs Playwright browser deps (was ubuntu-24.04).
-    runs-on: [self-hosted, linux, mission-control-kanban]
+    # Pinned until our Playwright supports ubuntu 26.04 (ubuntu-latest now resolves to it).
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -114,11 +110,9 @@ jobs:
         run: npm run comment:runtime-artifacts -- --dry-run --github-step-summary --branch "${{ github.ref_name }}" --run-id "${{ github.run_id }}"
 
   design-drift:
-    # Fork PRs never run on the self-hosted runners.
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     name: Design drift (non-blocking)
-    # Self-hosted only (owner rule). The runner needs Playwright browser deps (was ubuntu-24.04).
-    runs-on: [self-hosted, linux, mission-control-kanban]
+    # Pinned until our Playwright supports ubuntu 26.04 (ubuntu-latest now resolves to it).
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     continue-on-error: true
     steps:
@@ -174,7 +168,7 @@ jobs:
         github.event_name == 'pull_request' &&
         github.event.pull_request.head.repo.full_name == github.repository
       }}
-    runs-on: [self-hosted, linux, mission-control-kanban]
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       actions: read
@@ -244,7 +238,7 @@ jobs:
         github.event_name == 'workflow_dispatch' &&
         inputs.issue_number != ''
       }}
-    runs-on: [self-hosted, linux, mission-control-kanban]
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       actions: read
