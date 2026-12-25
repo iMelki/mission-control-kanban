@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 
-import { readApiToken, rejectUnauthenticatedApiRequest } from '@/lib/api-token-auth';
+import { readApiToken, rejectUnauthenticatedRequest } from '@/lib/api-token-auth';
 import { rejectCrossSiteApiMutation } from '@/lib/same-origin-guard';
 import {
   TAILNET_FRAME_HEADERS,
@@ -22,14 +22,15 @@ import {
 // not checked. Content-Type is left to each route.
 //
 // API token (src/lib/api-token-auth.ts). Off unless MC_API_TOKEN is set; then
-// /api needs a same-origin browser request or `Authorization: Bearer <token>`.
-// /api/webhooks/* keeps its own signature checks.
-export function proxy(request: NextRequest) {
+// every page and /api request needs `Authorization: Bearer <token>` or the
+// session cookie set by the sign-in page (/api/auth/login). Origin headers are
+// never accepted as proof. Only the signed POST to /api/webhooks/* is exempt.
+export async function proxy(request: NextRequest) {
   const decision = evaluateTailnetRequest(request, readTailnetAccessConfig(process.env));
   if (!decision.allowed) {
     return NextResponse.json({ error: 'Forbidden', message: decision.reason }, { status: decision.status });
   }
-  const response = rejectUnauthenticatedApiRequest(request, readApiToken(process.env))
+  const response = await rejectUnauthenticatedRequest(request, readApiToken(process.env))
     ?? rejectCrossSiteApiMutation(request)
     ?? NextResponse.next();
   if (decision.tailnet) {

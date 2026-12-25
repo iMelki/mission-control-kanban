@@ -46,7 +46,7 @@ export async function logActivity(params: LogActivityParams): Promise<void> {
   try {
     const response = await fetch(`${MISSION_CONTROL_URL}/api/tasks/${params.taskId}/activities`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...apiTokenHeaders() },
+      headers: { 'Content-Type': 'application/json', ...apiTokenHeaders(MISSION_CONTROL_URL) },
       body: JSON.stringify({
         activity_type: params.activityType,
         message: params.message,
@@ -74,7 +74,7 @@ export async function logDeliverable(params: LogDeliverableParams): Promise<void
   try {
     const response = await fetch(`${MISSION_CONTROL_URL}/api/tasks/${params.taskId}/deliverables`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...apiTokenHeaders() },
+      headers: { 'Content-Type': 'application/json', ...apiTokenHeaders(MISSION_CONTROL_URL) },
       body: JSON.stringify({
         deliverable_type: params.deliverableType,
         title: params.title,
@@ -102,7 +102,7 @@ export async function registerSubAgentSession(params: RegisterSubAgentParams): P
   try {
     const response = await fetch(`${MISSION_CONTROL_URL}/api/tasks/${params.taskId}/subagent`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...apiTokenHeaders() },
+      headers: { 'Content-Type': 'application/json', ...apiTokenHeaders(MISSION_CONTROL_URL) },
       body: JSON.stringify({
         openclaw_session_id: params.sessionId,
         agent_name: params.agentName,
@@ -128,7 +128,7 @@ export async function completeSubAgentSession(sessionId: string, summary?: strin
   try {
     const response = await fetch(`${MISSION_CONTROL_URL}/api/openclaw/sessions/${sessionId}`, {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json', ...apiTokenHeaders() },
+      headers: { 'Content-Type': 'application/json', ...apiTokenHeaders(MISSION_CONTROL_URL) },
       body: JSON.stringify({
         status: 'completed',
         ended_at: new Date().toISOString(),
@@ -151,7 +151,7 @@ export async function completeSubAgentSession(sessionId: string, summary?: strin
  */
 export async function getDeliverables(taskId: string): Promise<any[]> {
   try {
-    const response = await fetch(`${MISSION_CONTROL_URL}/api/tasks/${taskId}/deliverables`, { headers: apiTokenHeaders() });
+    const response = await fetch(`${MISSION_CONTROL_URL}/api/tasks/${taskId}/deliverables`, { headers: apiTokenHeaders(MISSION_CONTROL_URL) });
     if (!response.ok) {
       throw new Error(`Failed to fetch deliverables: ${response.statusText}`);
     }

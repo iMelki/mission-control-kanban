@@ -1,5 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
+const { apiTokenHeaders } = require('./api-token-client');
 
 const RECEIPT_SCHEMA_VERSION = 'mck.runtime-smoke-cleanup.v1';
 const CLEANUP_REQUEST_TIMEOUT_MS = 30_000;
@@ -9,11 +10,11 @@ function requestStatus(response) {
   return Number.isInteger(status) ? status : null;
 }
 
-async function callEntityEndpoint(fetchImpl, baseUrl, entityPath, method) {
+async function callEntityEndpoint(fetchImpl, baseUrl, entityPath, method, env) {
   try {
     const response = await fetchImpl(`${baseUrl.replace(/\/$/, '')}${entityPath}`, {
       method,
-      headers: { Accept: 'application/json' },
+      headers: { Accept: 'application/json', ...apiTokenHeaders(baseUrl, env) },
       signal: AbortSignal.timeout(CLEANUP_REQUEST_TIMEOUT_MS),
     });
     return {
@@ -37,6 +38,7 @@ async function verifyRuntimeSmokeCleanup({
   entities,
   fetchImpl = globalThis.fetch,
   now = () => new Date().toISOString(),
+  env = process.env,
 }) {
   if (typeof fetchImpl !== 'function') {
     throw new TypeError('verifyRuntimeSmokeCleanup requires a fetch implementation');
@@ -46,8 +48,8 @@ async function verifyRuntimeSmokeCleanup({
   const results = [];
 
   for (const entity of entities) {
-    const deletion = await callEntityEndpoint(fetchImpl, baseUrl, entity.path, 'DELETE');
-    const readback = await callEntityEndpoint(fetchImpl, baseUrl, entity.path, 'GET');
+    const deletion = await callEntityEndpoint(fetchImpl, baseUrl, entity.path, 'DELETE', env);
+    const readback = await callEntityEndpoint(fetchImpl, baseUrl, entity.path, 'GET', env);
     const absent = readback.status === 404;
 
     results.push({

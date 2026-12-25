@@ -2,6 +2,7 @@ const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
 const { assertStatusBar } = require('./smoke-status-bar');
+const { apiTokenHeaders, sessionCookieFor } = require('./api-token-client');
 const {
   verifyRuntimeSmokeCleanup,
   writeRuntimeSmokeCleanupReceipt,
@@ -50,6 +51,7 @@ async function requestJson(path, init) {
     ...init,
     headers: {
       'Content-Type': 'application/json',
+      ...apiTokenHeaders(baseUrl),
       ...(init && init.headers ? init.headers : {}),
     },
   });
@@ -62,7 +64,7 @@ async function requestJson(path, init) {
 }
 
 async function assertJsonEndpoint(path) {
-  const response = await fetch(`${baseUrl.replace(/\/$/, '')}${path}`);
+  const response = await fetch(`${baseUrl.replace(/\/$/, '')}${path}`, { headers: apiTokenHeaders(baseUrl) });
   if (!response.ok) {
     throw new Error(`GET ${path} failed: ${response.status}`);
   }
@@ -154,6 +156,8 @@ async function main() {
 
     browser = await chromium.launch({ headless: true });
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const sessionCookie = sessionCookieFor(baseUrl);
+    if (sessionCookie) await page.context().addCookies([sessionCookie]);
     const consoleErrors = [];
     const isIgnorableConsoleNoise = (text) => (
       /Failed to load sub-agent count: TypeError: Failed to fetch/.test(text)

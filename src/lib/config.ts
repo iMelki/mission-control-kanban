@@ -22,14 +22,27 @@ export interface MissionControlConfig {
   defaultProjectName: string; // 'mission-control' or custom
 }
 
+/** The app's default port (`PORT` in .env.example; see the port registry there). */
+export const DEFAULT_PORT = 3021;
+
+/** This server, reached on loopback at its own port (PORT, else DEFAULT_PORT). */
+export function localMissionControlUrl(env: Record<string, string | undefined> = process.env): string {
+  const port = env.PORT?.trim();
+  return `http://localhost:${port && /^\d+$/.test(port) ? port : DEFAULT_PORT}`;
+}
+
 const DEFAULT_CONFIG: MissionControlConfig = {
   workspaceBasePath: '~/Documents/Shared',
   projectsPath: '~/Documents/Shared/projects',
-  missionControlUrl: typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000',
+  missionControlUrl: typeof window !== 'undefined' ? window.location.origin : localMissionControlUrl(),
   defaultProjectName: 'mission-control',
 };
 
-const CONFIG_KEY = 'mission-control-config';
+// Versioned so a future shape change can move to :v2 without misreading old
+// data. Settings saved before the version suffix are still read (and moved
+// to this key on the next save).
+const CONFIG_KEY = 'mission-control-config:v1';
+const LEGACY_CONFIG_KEY = 'mission-control-config';
 
 /**
  * Get current configuration
@@ -41,7 +54,7 @@ export function getConfig(): MissionControlConfig {
   }
 
   try {
-    const stored = localStorage.getItem(CONFIG_KEY);
+    const stored = localStorage.getItem(CONFIG_KEY) ?? localStorage.getItem(LEGACY_CONFIG_KEY);
     if (stored) {
       const parsed = JSON.parse(stored);
       return { ...DEFAULT_CONFIG, ...parsed };
@@ -82,6 +95,7 @@ export function updateConfig(updates: Partial<MissionControlConfig>): void {
 
   try {
     localStorage.setItem(CONFIG_KEY, JSON.stringify(updated));
+    localStorage.removeItem(LEGACY_CONFIG_KEY);
   } catch (error) {
     console.error('Failed to save config:', error);
     throw new Error('Failed to save configuration');
@@ -97,6 +111,7 @@ export function resetConfig(): void {
   }
 
   localStorage.removeItem(CONFIG_KEY);
+  localStorage.removeItem(LEGACY_CONFIG_KEY);
 }
 
 /**
@@ -119,7 +134,7 @@ export function expandPath(path: string): string {
 export function getMissionControlUrl(): string {
   // Server-side: use env var or auto-detect
   if (typeof window === 'undefined') {
-    return process.env.MISSION_CONTROL_URL || 'http://localhost:3000';
+    return process.env.MISSION_CONTROL_URL || localMissionControlUrl();
   }
 
   // Client-side: use config
