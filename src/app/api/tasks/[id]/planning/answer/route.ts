@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/db';
+import { triggerPlanningDispatch, type PlanningDispatchResult } from '@/lib/planning-dispatch';
 import { getOpenClawClient } from '@/lib/openclaw/client';
 
 type OpenClawMessage = { role: string; content: Array<{ type: string; text?: string }> };
@@ -268,6 +269,7 @@ If planning is complete, respond with JSON:
           }
 
           // AUTO-DISPATCH: Assign to first agent and trigger dispatch
+          let dispatch: PlanningDispatchResult | null = null;
           if (firstAgentId) {
             // Assign task to the first created agent
             getDb().prepare(`
@@ -276,26 +278,8 @@ If planning is complete, respond with JSON:
 
             console.log(`[Planning] Auto-assigned task ${taskId} to agent ${firstAgentId}`);
 
-            // Trigger dispatch - use localhost since we're in the same process
-            const dispatchUrl = `http://localhost:${process.env.PORT || 3000}/api/tasks/${taskId}/dispatch`;
-            console.log(`[Planning] Triggering dispatch: ${dispatchUrl}`);
-
-            try {
-              const dispatchRes = await fetch(dispatchUrl, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-              });
-
-              if (dispatchRes.ok) {
-                const dispatchData = await dispatchRes.json();
-                console.log(`[Planning] Dispatch successful:`, dispatchData);
-              } else {
-                const errorText = await dispatchRes.text();
-                console.error(`[Planning] Dispatch failed (${dispatchRes.status}):`, errorText);
-              }
-            } catch (err) {
-              console.error('[Planning] Auto-dispatch error:', err);
-            }
+            // Trigger dispatch on this server's own loopback address
+            dispatch = await triggerPlanningDispatch(taskId);
           }
 
           return NextResponse.json({
@@ -304,7 +288,8 @@ If planning is complete, respond with JSON:
             agents: parsed.agents,
             executionPlan: parsed.execution_plan,
             messages,
-            autoDispatched: !!firstAgentId,
+            autoDispatched: dispatch?.ok === true,
+            ...(dispatch && !dispatch.ok ? { dispatchError: dispatch.error } : {}),
           });
         }
 

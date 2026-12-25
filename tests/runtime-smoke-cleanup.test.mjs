@@ -130,3 +130,20 @@ test('wires cleanup verification and receipt upload into Runtime Regression', ()
   assert.match(smoke, /cleanupReceipt && !cleanupReceipt\.ok/);
   assert.match(workflow, /artifacts\/runtime-ui-smoke\/\*\*/);
 });
+
+test('cleanup requests carry the API token to a loopback app and never to a plain-HTTP remote', async () => {
+  const seen = [];
+  const fetchImpl = async (url, init) => {
+    seen.push({ url, authorization: init.headers.Authorization });
+    return response(init.method === 'DELETE' ? 200 : 404);
+  };
+  const one = [entities[0]];
+  await verifyRuntimeSmokeCleanup({ baseUrl: 'http://127.0.0.1:3021', entities: one, fetchImpl, env: { MC_API_TOKEN: 'tok' } });
+  assert.deepEqual(seen.map((call) => call.authorization), ['Bearer tok', 'Bearer tok']);
+  seen.length = 0;
+  await verifyRuntimeSmokeCleanup({ baseUrl: 'http://10.0.0.7:3021', entities: one, fetchImpl, env: { MC_API_TOKEN: 'tok' } });
+  assert.deepEqual(seen.map((call) => call.authorization), [undefined, undefined]);
+  seen.length = 0;
+  await verifyRuntimeSmokeCleanup({ baseUrl: 'http://127.0.0.1:3021', entities: one, fetchImpl, env: {} });
+  assert.deepEqual(seen.map((call) => call.authorization), [undefined, undefined]);
+});

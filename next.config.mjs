@@ -17,6 +17,19 @@ const nextConfig = {
   // Tailscale Serve proxies to this app; unset, the list is unchanged.
   allowedDevOrigins: ['127.0.0.1', ...tailnetDevOrigins(process.env)],
   serverExternalPackages: ['better-sqlite3'],
+  // Baseline security headers (from upstream crshdn/mission-control c306469).
+  // Framing is left to src/proxy.ts, which forbids it on tailnet names only.
+  async headers() {
+    return [
+      {
+        source: '/:path*',
+        headers: [
+          { key: 'X-Content-Type-Options', value: 'nosniff' },
+          { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+        ],
+      },
+    ];
+  },
   webpack: (config) => {
     config.resolve.extensionAlias = {
       ...config.resolve.extensionAlias,

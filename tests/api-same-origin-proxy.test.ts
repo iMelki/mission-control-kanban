@@ -12,6 +12,7 @@ import { NextRequest } from 'next/server';
 
 delete process.env.MCK_TAILNET_HOSTS;
 delete process.env.MCK_TAILNET_LOGINS;
+delete process.env.MC_API_TOKEN;
 
 let proxy: typeof import('../src/proxy').proxy;
 let isApiPath: typeof import('../src/lib/same-origin-guard').isApiPath;
@@ -52,18 +53,18 @@ test.before(async () => {
 
 test('cross-site mutating /api requests are refused with 403', async () => {
   for (const method of MUTATING) {
-    await assertRefused(proxy(request(method, '/api/tasks', { 'sec-fetch-site': 'cross-site' })), `${method} sec-fetch-site`);
-    await assertRefused(proxy(request(method, '/api/tasks/abc', { origin: 'https://example.com' })), `${method} origin`);
-    await assertRefused(proxy(request(method, '/api/workspaces', { origin: 'null' })), `${method} null origin`);
-    await assertRefused(proxy(request(method, '/api/tasks', { 'sec-fetch-site': 'same-site' })), `${method} same-site`);
+    await assertRefused(await proxy(request(method, '/api/tasks', { 'sec-fetch-site': 'cross-site' })), `${method} sec-fetch-site`);
+    await assertRefused(await proxy(request(method, '/api/tasks/abc', { origin: 'https://example.com' })), `${method} origin`);
+    await assertRefused(await proxy(request(method, '/api/workspaces', { origin: 'null' })), `${method} null origin`);
+    await assertRefused(await proxy(request(method, '/api/tasks', { 'sec-fetch-site': 'same-site' })), `${method} same-site`);
   }
 });
 
-test('same-origin mutating /api requests pass through', () => {
+test('same-origin mutating /api requests pass through', async () => {
   for (const method of MUTATING) {
-    assert.ok(passedThrough(proxy(request(method, '/api/tasks', { 'sec-fetch-site': 'same-origin', origin: BASE }))), method);
-    assert.ok(passedThrough(proxy(request(method, '/api/tasks', { origin: BASE }))), `${method} origin only`);
-    assert.ok(passedThrough(proxy(request(method, '/api/tasks', { 'sec-fetch-site': 'none' }))), `${method} none`);
+    assert.ok(passedThrough(await proxy(request(method, '/api/tasks', { 'sec-fetch-site': 'same-origin', origin: BASE }))), method);
+    assert.ok(passedThrough(await proxy(request(method, '/api/tasks', { origin: BASE }))), `${method} origin only`);
+    assert.ok(passedThrough(await proxy(request(method, '/api/tasks', { 'sec-fetch-site': 'none' }))), `${method} none`);
   }
   // localhost and 127.0.0.1 are different origins; a page on localhost talks
   // to localhost.
@@ -72,46 +73,46 @@ test('same-origin mutating /api requests pass through', () => {
     headers: { ...nextDefaults('localhost:3021'), origin: 'http://localhost:3021' },
     body: new TextEncoder().encode('{}'),
   });
-  assert.ok(passedThrough(proxy(localhost)));
+  assert.ok(passedThrough(await proxy(localhost)));
 });
 
-test('mutating /api requests with neither Origin nor Sec-Fetch-Site pass through', () => {
+test('mutating /api requests with neither Origin nor Sec-Fetch-Site pass through', async () => {
   for (const method of MUTATING) {
-    assert.ok(passedThrough(proxy(request(method, '/api/tasks'))), method);
+    assert.ok(passedThrough(await proxy(request(method, '/api/tasks'))), method);
   }
   // What Node's own fetch sends (server-to-server callers such as
   // charlie-orchestration): Sec-Fetch-Mode only.
-  assert.ok(passedThrough(proxy(request('POST', '/api/tasks/abc/activities', { 'sec-fetch-mode': 'cors', 'user-agent': 'node' }))));
+  assert.ok(passedThrough(await proxy(request('POST', '/api/tasks/abc/activities', { 'sec-fetch-mode': 'cors', 'user-agent': 'node' }))));
 });
 
-test('GET, HEAD and OPTIONS are not checked, even cross-site', () => {
+test('GET, HEAD and OPTIONS are not checked, even cross-site', async () => {
   for (const method of ['GET', 'HEAD', 'OPTIONS']) {
     const headers = { 'sec-fetch-site': 'cross-site', origin: 'https://example.com' };
-    assert.ok(passedThrough(proxy(request(method, '/api/tasks', headers))), method);
+    assert.ok(passedThrough(await proxy(request(method, '/api/tasks', headers))), method);
   }
 });
 
-test('paths outside /api are not checked', () => {
+test('paths outside /api are not checked', async () => {
   const headers = { 'sec-fetch-site': 'cross-site', origin: 'https://example.com' };
   for (const pathname of ['/', '/workspace/default', '/metrics', '/apiary', '/settings']) {
-    assert.ok(passedThrough(proxy(request('POST', pathname, headers))), pathname);
+    assert.ok(passedThrough(await proxy(request('POST', pathname, headers))), pathname);
   }
 });
 
-test('incoming webhooks (no browser headers) still reach their routes', () => {
+test('incoming webhooks (no browser headers) still reach their routes', async () => {
   for (const pathname of ['/api/webhooks/agent-completion', '/api/n8n/mck-sync-status', '/api/webhook-callback-deliveries']) {
     const signed = request('POST', pathname, {
       'content-type': 'application/json',
       'x-mck-signature': 'sha256=test',
       'user-agent': 'GitHub-Hookshot/abc',
     });
-    assert.ok(passedThrough(proxy(signed)), pathname);
+    assert.ok(passedThrough(await proxy(signed)), pathname);
   }
 });
 
 test('a cross-site request to a webhook path is still refused', async () => {
   await assertRefused(
-    proxy(request('POST', '/api/webhooks/agent-completion', { origin: 'https://example.com' })),
+    await proxy(request('POST', '/api/webhooks/agent-completion', { origin: 'https://example.com' })),
     'webhook from a foreign page',
   );
 });
@@ -145,8 +146,8 @@ test('isApiPath covers unusual spellings of /api', () => {
 
 test('a cross-site POST with a malformed escape in an encoded /api path is refused', async () => {
   for (const pathname of ['/%61pi/tasks/%ZZ', '/api/tasks/%ZZ', '/%41PI/tasks/%E0%A4%A']) {
-    await assertRefused(proxy(request('POST', pathname, { 'sec-fetch-site': 'cross-site' })), `${pathname} sec-fetch-site`);
-    await assertRefused(proxy(request('POST', pathname, { origin: 'https://example.com' })), `${pathname} origin`);
+    await assertRefused(await proxy(request('POST', pathname, { 'sec-fetch-site': 'cross-site' })), `${pathname} sec-fetch-site`);
+    await assertRefused(await proxy(request('POST', pathname, { origin: 'https://example.com' })), `${pathname} origin`);
   }
 });
 
@@ -156,8 +157,8 @@ test('a cross-site request with encoded dot segments inside an /api path is refu
     ['DELETE', '/api/tasks/..%5c..'],
     ['POST', '/api/tasks/%2e%2e%2f%2e%2e'],
   ]) {
-    await assertRefused(proxy(request(method, pathname, { 'sec-fetch-site': 'cross-site' })), `${method} ${pathname} sec-fetch-site`);
-    await assertRefused(proxy(request(method, pathname, { origin: 'https://example.com' })), `${method} ${pathname} origin`);
+    await assertRefused(await proxy(request(method, pathname, { 'sec-fetch-site': 'cross-site' })), `${method} ${pathname} sec-fetch-site`);
+    await assertRefused(await proxy(request(method, pathname, { origin: 'https://example.com' })), `${method} ${pathname} origin`);
   }
 });
 
@@ -248,4 +249,27 @@ test('every mutating route handler lives under src/app/api', () => {
   };
   walk(root);
   assert.deepEqual(outside, []);
+});
+
+test('with MC_API_TOKEN set, forged same-origin headers get 401 and CSRF checks still apply', async () => {
+  process.env.MC_API_TOKEN = 'proxy-test-token';
+  try {
+    const forged = await proxy(request('GET', '/api/tasks', { 'sec-fetch-site': 'same-origin', origin: BASE }));
+    assert.equal(forged.status, 401);
+    const page = await proxy(request('GET', '/workspace/default', { 'sec-fetch-site': 'same-origin' }));
+    assert.equal(page.status, 303);
+    const bearer = await proxy(request('GET', '/api/tasks', { authorization: 'Bearer proxy-test-token' }));
+    assert.ok(passedThrough(bearer));
+    // A valid token does not exempt a cross-site browser mutation from the CSRF guard.
+    await assertRefused(
+      await proxy(request('POST', '/api/tasks', { authorization: 'Bearer proxy-test-token', 'sec-fetch-site': 'cross-site' })),
+      'cross-site with token',
+    );
+    const webhookPost = await proxy(request('POST', '/api/webhooks/agent-completion'));
+    assert.ok(passedThrough(webhookPost));
+    const webhookGet = await proxy(request('GET', '/api/webhooks/agent-completion'));
+    assert.equal(webhookGet.status, 401);
+  } finally {
+    delete process.env.MC_API_TOKEN;
+  }
 });

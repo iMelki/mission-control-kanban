@@ -1,4 +1,13 @@
 const path = require('node:path');
+const { sessionCookieFor } = require('./api-token-client');
+
+// With MC_API_TOKEN set, pages need the sign-in session cookie.
+async function newSignedInPage(browser, baseUrl, viewport) {
+  const page = await browser.newPage({ viewport });
+  const cookie = sessionCookieFor(baseUrl);
+  if (cookie) await page.context().addCookies([cookie]);
+  return page;
+}
 
 // A workspace that auto-refreshes from a GitHub Project, so the page runs the sync the stubs answer.
 const PROJECT_SLUG = 'memsys';
@@ -30,7 +39,7 @@ const MIXED = {
 const LONG_TITLE = 'Quarterly planning and cross-team delivery tracker for the platform reliability programme and its follow-up work';
 
 async function openDrawerWith(browser, baseUrl, syncPayload) {
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const page = await newSignedInPage(browser, baseUrl, { width: 1440, height: 900 });
   try {
     await page.route(`**/api/workspaces/${PROJECT_SLUG}/github-sync`, (route) => route.fulfill({ json: syncPayload }));
     await page.goto(`${baseUrl}/workspace/${PROJECT_SLUG}`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
@@ -55,7 +64,7 @@ function assertMatches(label, text, pattern, expected) {
 }
 
 async function assertLongTitleStaysInsideBar(browser, baseUrl, artifactDir) {
-  const page = await browser.newPage({ viewport: { width: 768, height: 900 } });
+  const page = await newSignedInPage(browser, baseUrl, { width: 768, height: 900 });
   try {
     await page.route(`**/api/workspaces/${PROJECT_SLUG}/github-sync`, (route) => route.fulfill({ json: { ...RECONCILIATION_ONLY, details: [] } }));
     // Settled diagnostics render the Check button, the widest trailing control in the chip row.
